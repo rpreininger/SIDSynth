@@ -1,10 +1,24 @@
 # SID-Synth — Projektnotizen
 
-**Stand: 19.11.2026** — Branch `sid-guition` (gepusht 19.11., nicht gemergt). **Neues
+**Stand: 30.11.2026** — Branch `sid-guition` (gepusht 19.11., nicht gemergt). **Neues
 Gerät:** der Synth zieht auf ein **Guition JC4827W543** (4,3″-Display) um, weil das
 Display der alten Box zu klein war — und dasselbe Gerät ersetzt auf der Bühne das
 **iPixel-Bluetooth-Panel** als vierte Flaschen-Taschen-Tafel. Der Tab5 bleibt allein
 die Bühnen-Zuspielung (midi-ft-bridge). Siehe Abschnitt „Guition-Gerät“.
+
+Sitzung 30.11. in Kürze:
+- **DAC am Guition läuft** (G2 erledigt): Ton aus der Klinke des PCM5102, Encoder
+  steuern. Erst nichts gehört — das Klinkenkabel steckte in der TRS-Buchse für MIDI.
+  Am Chip gemessen: IO6/7/15 richtig auf I2S geschaltet und schaltend.
+- **Presetwechsel knallte** (Filtertyp, Filter-Routing, Chip beim 6581 bis zum vollen
+  Ausschlag) → jetzt Überblendung im Core, siehe Falle 18.
+- **MIDI-Eingang hängt auf 0 V** — Fehler auf der Adapterplatine, siehe G3 und Falle 17.
+  Ohne Kabel kamen ~450 Müll-Nachrichten/s: komischer Klang, Regler und USB-Konsole
+  tot. Die Firmware sperrt den Eingang jetzt, solange die Leitung hängt.
+- **JTAG am Firmen-PC eingerichtet** (Falle 19) — damit gefunden, dass die Schleife
+  lief und nur Konsole bzw. MIDI gestört waren.
+- Foto der Adapterplatine (Lochraster, P3/P4/P1, TRS-Buchse):
+  `SIDSynth/snap/layout.jpg` (noch nicht eingecheckt).
 
 Sitzung 19.11. in Kürze:
 - Board erkannt (ESP32-S3 N4R8: 4 MB Flash, 8 MB Octal-PSRAM), Werks-Firmware gesichert:
@@ -182,11 +196,14 @@ G1. ~~Farbprobe beim Start~~ und ~~Encoder → SID-Seite~~: bestätigt 19.11. No
     Balken)? Drehrichtung der Encoder. **Neu (19.11.):** SID-Seite für Andre auf dem
     Kopf, Tafel richtig herum — am Gerät in Spielhaltung ansehen; die Drehrichtung der
     Encoder danach aus Andres Sicht prüfen (rechts herum = Balken wächst).
-G2. **DAC an P3:** BCK → IO6, LRCK → IO7, DIN → IO15, VIN/GND von P1 (+5V/GND).
-    Lötbrücken wie bisher (FLT = L, DEMP = L, XSMT = H, FMT = L). Gebraucht: zwei
-    4-polige Kabel mit Stecker passend zu P1/P3 auf Dupont-Buchse.
-G3. **DIN-MIDI-Modul** (Optokoppler, 3,3 V tauglich) an IO16 (P3), 3,3 V/GND von P4.
-    Dann DG-20 mit `miditrace 1` (Kanal, Program Change, mehrstimmig?).
+G2. ~~**DAC an P3**~~: läuft seit 30.11. (Adapterplatine mit P1/P3/P4 und TRS-Buchse).
+G3. **MIDI-Eingang reparieren, dann testen.** Am 30.11. lag IO16 (P3 Pin 4) dauerhaft
+    auf 0 V, auch mit gestecktem TRS-Kabel; der Chip zieht nicht (geprüft: Eingang,
+    Pull-up an, nicht getrieben, nicht auf RTC/32-kHz-Quarz). Also auf der Platine:
+    Optokoppler ohne 3,3 V (P4), oder Lötbrücke nach GND (dicke Lötstellen an P3/P4).
+    Messen: P3 Pin 4 gegen GND (soll 3,3 V), Versorgung am Optokoppler, Durchgang
+    MIDI in ↔ GND. Erst dann DG-20 mit `miditrace 1`. `stat` zeigt `"mstuck":true`,
+    solange die Leitung hängt.
 G4. **Ohne Tab5 mit gespeichertem Bühnen-WLAN:** stört das ständige Suchen nach
     `strato_accesspoint` das eigene WLAN „SID-Synth“ (Editor am iPhone)? Wenn ja: seltener
     suchen oder nur auf Kanal 6.
@@ -387,6 +404,28 @@ pio run -e guition -t upload --upload-port COM15   # Presets und WLAN-Daten blei
 15. **Tafel D bleibt schwarz?** Der Clip hat dort vielleicht nichts (Intro). `tafel` auf
    der Konsole zeigt das empfangene Bild als Zeichen, `stat` zählt die Pakete (`tafel`)
    und das Alter des letzten (`tafel_alt`).
+16. **USB-Konsole des Guition schweigt** (HWCDC im Kern 2.0.17): hat kein Programm den
+   Port offen, gilt der PC als „nicht verbunden“, und die Ausgabe bleibt liegen, bis der
+   PC etwas schickt. Deshalb zuerst einen Befehl senden. Hängt sie ganz: Neustart über
+   RTS (wie `synth_check.py`) oder USB neu stecken. Am 30.11. war das meist eine Folge
+   von Falle 17.
+17. **Müll vom MIDI-Eingang** (IO16 auf 0 V, oder Audio in der MIDI-Buchse): die UART
+   liefert ~450 Nachrichten/s — zufällige Noten und Pitchbend, Regler und Konsole wie
+   tot, die Engine läuft weiter. Seit 30.11. sperrt ein Wächter in `poll_midi()` den
+   Eingang (50 ms nur LOW → gesperrt, 200 ms HIGH → wieder offen), `stat` zeigt
+   `mstuck`/`mtrips`, der Web-Editor rot „DIN-MIDI gestört“. Ob die Leitung hängt, sieht
+   man ohne Konsole per JTAG am GPIO-Eingangsregister (Bit 16 von 0x6000403C).
+18. **Klangwechsel beim 6581:** Filtertyp, Routing (`o*.filt`) und Chip verschieben den
+   Gleichanteil — direkt umgeschaltet knallt das bis 32 767. `engine::load()` blendet
+   deshalb aus, schaltet im Stillen um und blendet nach 58 ms wieder ein (Befehl
+   `Switch` im Core). Wer Klänge anders lädt, muss `Switch` vorher schicken.
+19. **JTAG am Firmen-PC** (OpenOCD aus `~/.espressif/tools/openocd-esp32`,
+   `board/esp32s3-builtin.cfg`): für das Guition musste einmal als Administrator
+   `DeviceInterfaceGUIDs` = `{80869AD8-C37F-476A-A6B4-AE241C30A473}` unter
+   `HKLM\SYSTEM\CurrentControlSet\Enum\USB\VID_303A&PID_1001&MI_02\a&19aefee6&0&0002\Device Parameters`
+   eingetragen und das Gerät neu gesteckt werden — sonst `LIBUSB_ERROR_NOT_FOUND`.
+   Dieses OpenOCD kennt die Tasks von IDF 4.4 nicht (alle zeigen denselben Rahmen):
+   TCBs von Hand lesen. Jeder Halt hält das ganze Gerät an — Ton, Anzeige, WLAN.
 
 ## Messwerte
 
@@ -400,3 +439,6 @@ pio run -e guition -t upload --upload-port COM15   # Presets und WLAN-Daten blei
 | Firmware | 1,18 MB von 6,25 MB |
 | Speichern eines Presets | 66–99 ms |
 | WebSocket-Rundlauf | Median 6–8 ms, max ~31 ms |
+| Presetwechsel ohne Note, schlimmster (3 → 4) | 32 767 direkt, 122 mit Überblendung |
+| Guition, Testnote Werksklang 1 | Pegel 12 000–13 700 (37–42 %) |
+| Guition mit hängender MIDI-Leitung | Last +3 Punkte, einzelne Blöcke bis 155 %, Lücke ≤ 4,8 ms |
