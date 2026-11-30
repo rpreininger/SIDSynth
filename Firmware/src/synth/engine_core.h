@@ -25,7 +25,11 @@ namespace core {
 /// Samples je Block; die Modulation läuft einmal je Block (≈ 344,5-mal pro Sekunde).
 constexpr int kBlock = 128;
 
-enum class CommandType : uint8_t { SetParam, NoteOn, NoteOff, Bend, AllOff, Mute };
+/// Switch kündigt einen Klangwechsel an: ausblenden, die folgenden Werte im Stillen
+/// übernehmen, den DC-Sprung abklingen lassen, wieder einblenden. Ohne das knallt ein
+/// Wechsel des Filtertyps, des Filter-Routings oder des Chips beim 6581 bis zum vollen
+/// Ausschlag (NOTES.md, Falle 5). Einzelne solche Werte blenden von selbst so über.
+enum class CommandType : uint8_t { SetParam, NoteOn, NoteOff, Bend, AllOff, Mute, Switch };
 
 struct Command {
     CommandType type;
@@ -47,7 +51,8 @@ public:
     /// den höchsten Ausschlag in diesem Block (0..32768).
     int32_t render_block(int16_t out[kBlock]);
 
-    /// true, wenn ganz ausgeblendet ist (nach einem Mute-Befehl).
+    /// true, wenn ganz ausgeblendet ist (nach einem Mute-Befehl oder mitten in einem
+    /// Klangwechsel).
     bool silent() const;
 
 private:
@@ -90,6 +95,12 @@ private:
     void update_glide();
     void write_registers(const float lfo_scale[2]);
     void update_chip();
+    void set_value(size_t index, int16_t value);
+    void step_switch();
+
+    /// Klangwechsel: Idle → FadingOut (Werte sammeln) → Holding (im Stillen übernommen,
+    /// der DC-Sprung klingt ab) → Idle.
+    enum class Switch : uint8_t { Idle, FadingOut, Holding };
 
     reSID::SID sid_;
     int16_t values_[kParamCount] = {};
@@ -102,6 +113,11 @@ private:
     float bend_ = 0;  // -1..1
     int32_t gain_ = 0;
     int32_t gain_target_ = 32768;
+    bool muted_ = false;  // Mute-Befehl, unabhängig vom Klangwechsel
+    Switch switch_ = Switch::Idle;
+    int hold_blocks_ = 0;
+    int16_t pending_[kParamCount] = {};
+    bool pending_valid_[kParamCount] = {};
 };
 
 }  // namespace core

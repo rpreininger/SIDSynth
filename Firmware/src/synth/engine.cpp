@@ -165,6 +165,7 @@ void set_param(size_t index, int16_t value) {
 void set_param(ParamId id, int16_t value) { set_param(static_cast<size_t>(id), value); }
 
 void load(const Patch& patch) {
+    push(CommandType::Switch, 0, 0);
     for (size_t i = 0; i < kParamCount; ++i) set_param(i, patch.values[i]);
 }
 

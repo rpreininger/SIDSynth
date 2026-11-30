@@ -188,6 +188,53 @@ static void test_instances() {
     CHECK(alone_b == mixed_b);
 }
 
+/// Klangwechsel ohne Knall: beim 6581 springt mit Filtertyp, Filter-Routing und Chip der
+/// Gleichanteil. Direkt umgeschaltet ergab das in der Stille bis 32 767 (Werksklang 3 → 4);
+/// mit Switch wird im Stillen umgeschaltet und erst nach dem Abklingen eingeblendet.
+static void test_switch_without_pop() {
+    static core::Core c;
+    int16_t block[core::kBlock];
+    auto peak_of = [&](double seconds) {
+        int peak = 0;
+        for (int b = 0; b < static_cast<int>(seconds * kSampleRate / core::kBlock); ++b) {
+            peak = std::max(peak, static_cast<int>(c.render_block(block)));
+        }
+        return peak;
+    };
+    auto load = [&](const Patch& p) {
+        c.apply({core::CommandType::Switch, 0, 0});
+        for (size_t i = 0; i < kParamCount; ++i) {
+            c.apply({core::CommandType::SetParam, static_cast<uint8_t>(i), p.values[i]});
+        }
+    };
+    Patch pre[8];
+    for (int s = 0; s < 8; ++s) presets::factory(s, pre[s]);
+    for (int s = 0; s < 8; ++s) {  // jeder Wechsel zum nächsten Platz, in der Stille
+        c.begin(pre[s]);
+        peak_of(2.0);
+        load(pre[(s + 1) % 8]);
+        CHECK(peak_of(0.6) < 300);
+    }
+    // Ein Wert allein, etwa der Filtertyp im Editor, blendet von selbst über.
+    c.begin(pre[0]);
+    peak_of(2.0);
+    c.apply({core::CommandType::SetParam, static_cast<uint8_t>(ParamId::F_MODE), 0});
+    CHECK(peak_of(0.6) < 300);
+    // Mit gehaltener Note: nach dem Ausblenden still, danach klingt der neue Klang.
+    c.begin(pre[5]);
+    c.apply({core::CommandType::NoteOn, 57, 100});
+    peak_of(1.0);
+    load(pre[6]);
+    peak_of(0.006);
+    CHECK(peak_of(0.05) == 0);
+    CHECK(peak_of(0.5) > 3000);
+    // Stummgeschaltet bleibt stumm, auch über einen Wechsel hinweg.
+    c.apply({core::CommandType::Mute, 1, 0});
+    peak_of(0.05);
+    load(pre[3]);
+    CHECK(peak_of(0.3) == 0);
+}
+
 int main(int argc, char** argv) {
     const char* wav_dir = argc == 3 && strcmp(argv[1], "--wav") == 0 ? argv[2] : nullptr;
     test_names();
@@ -195,6 +242,7 @@ int main(int argc, char** argv) {
     test_chunking();
     test_volume_zero();
     test_instances();
+    test_switch_without_pop();
     test_factory(wav_dir);
     printf("%d Prüfungen, %d Fehler\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

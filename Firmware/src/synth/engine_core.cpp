@@ -26,6 +26,13 @@ constexpr double kSidClockPal = 985248.0;
 constexpr float kFreqScale = 16777216.0f / 985248.0f;  // Hz → SID-Frequenzregister
 constexpr int32_t kUnity = 32768;
 constexpr int32_t kFadeStep = kUnity / 220;  // 5 ms bei 44,1 kHz
+// So lange bleibt ein Klangwechsel stumm, damit der DC-Sprung im Hochpass von reSID
+// abklingt, bevor wieder eingeblendet wird. Gemessen (Stille, Werksklänge 1–8, schlimmster
+// Wechsel 3 → 4): ohne 32 767, 8 Blöcke 2 114, 14 Blöcke 430, 20 Blöcke 122.
+#ifndef SYNTH_SWITCH_HOLD_BLOCKS
+#define SYNTH_SWITCH_HOLD_BLOCKS 20
+#endif
+constexpr int kSwitchHoldBlocks = SYNTH_SWITCH_HOLD_BLOCKS;  // 20 Blöcke ≈ 58 ms
 
 namespace reg {
 constexpr uint8_t kFreqLo = 0x00, kFreqHi = 0x01, kPwLo = 0x02, kPwHi = 0x03;
@@ -63,6 +70,24 @@ constexpr LfoIds kLfo[2] = {
 // MARK: - Hilfen
 
 inline float clampf(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
+
+/// Werte, deren Änderung beim 6581 einen DC-Sprung macht, der lauter ist als die Note
+/// (gemessen 11 000 bis 32 767): was durch den Filter läuft, welcher Ausgang des Filters
+/// gilt, welcher Chip. Die Lautstärke springt auch, aber nur um ~2 300 je zwei Stufen —
+/// sie bleibt ein stufenloser Regler und wird nur bei einem ganzen Klangwechsel
+/// übergeblendet.
+inline bool is_switch_param(size_t index) {
+    switch (static_cast<P>(index)) {
+        case P::F_MODE:
+        case P::O1_FILT:
+        case P::O2_FILT:
+        case P::O3_FILT:
+        case P::P_CHIP:
+            return true;
+        default:
+            return false;
+    }
+}
 
 static_assert(reg::kCount == 0x19, "Registerzahl des SID");
 
@@ -298,6 +323,10 @@ void Core::begin(const Patch& patch) {
     bend_ = 0;
     gain_ = 0;
     gain_target_ = kUnity;
+    muted_ = false;
+    switch_ = Switch::Idle;
+    hold_blocks_ = 0;
+    memset(pending_valid_, 0, sizeof(pending_valid_));
 
     update_chip();
     sid_.set_sampling_parameters(kSidClockPal, reSID::SAMPLE_FAST, kSampleRate);
@@ -307,7 +336,7 @@ void Core::begin(const Patch& patch) {
 void Core::apply(const Command& command) {
     switch (command.type) {
         case CommandType::SetParam:
-            if (command.a < kParamCount) values_[command.a] = command.b;
+            if (command.a < kParamCount) set_value(command.a, command.b);
             break;
         case CommandType::NoteOn:
             if (command.b == 0) {
@@ -330,12 +359,64 @@ void Core::apply(const Command& command) {
             }
             break;
         case CommandType::Mute:
-            gain_target_ = command.a != 0 ? 0 : kUnity;
+            muted_ = command.a != 0;
+            gain_target_ = muted_ || switch_ != Switch::Idle ? 0 : kUnity;
+            break;
+        case CommandType::Switch:
+            if (switch_ == Switch::Idle) {
+                switch_ = Switch::FadingOut;
+                gain_target_ = 0;
+            } else if (switch_ == Switch::Holding) {
+                hold_blocks_ = kSwitchHoldBlocks;  // die neuen Werte kommen im Stillen an
+            }
             break;
     }
 }
 
+/// Während eines Klangwechsels sammeln oder im Stillen übernehmen; sonst sofort, ausser
+/// ein Wert würde knallen — dann blendet er allein über.
+void Core::set_value(size_t index, int16_t value) {
+    switch (switch_) {
+        case Switch::FadingOut:
+            pending_[index] = value;
+            pending_valid_[index] = true;
+            return;
+        case Switch::Holding:
+            if (is_switch_param(index) && value != values_[index]) hold_blocks_ = kSwitchHoldBlocks;
+            values_[index] = value;
+            return;
+        case Switch::Idle:
+            if (is_switch_param(index) && value != values_[index] && !silent()) {
+                switch_ = Switch::FadingOut;
+                gain_target_ = 0;
+                pending_[index] = value;
+                pending_valid_[index] = true;
+                return;
+            }
+            values_[index] = value;
+            return;
+    }
+}
+
+/// Einmal vor jedem Block: ist ausgeblendet, die gesammelten Werte übernehmen; ist der
+/// DC-Sprung abgeklungen, wieder einblenden.
+void Core::step_switch() {
+    if (switch_ == Switch::FadingOut && gain_ == 0) {
+        for (size_t i = 0; i < kParamCount; ++i) {
+            if (!pending_valid_[i]) continue;
+            values_[i] = pending_[i];
+            pending_valid_[i] = false;
+        }
+        switch_ = Switch::Holding;
+        hold_blocks_ = kSwitchHoldBlocks;
+    } else if (switch_ == Switch::Holding && --hold_blocks_ <= 0) {
+        switch_ = Switch::Idle;
+    }
+    gain_target_ = muted_ || switch_ != Switch::Idle ? 0 : kUnity;
+}
+
 int32_t Core::render_block(int16_t out[kBlock]) {
+    step_switch();
     update_chip();
     float lfo_scale[2];
     update_lfos(lfo_scale);

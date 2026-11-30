@@ -251,6 +251,7 @@ void sid_set_param(int index, int value) {
 }
 
 void sid_load(const int16_t* values) {
+    push(CommandType::Switch, 0, 0);
     for (size_t i = 0; i < kParamCount; ++i) sid_set_param(static_cast<int>(i), values[i]);
 }
 

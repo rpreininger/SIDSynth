@@ -58,6 +58,8 @@ void begin(const Patch& patch);
 
 void set_param(ParamId id, int16_t value);
 void set_param(size_t index, int16_t value);
+/// Ein ganzer Klang: in 5 ms ausblenden, im Stillen umschalten, ~60 ms später einblenden —
+/// sonst knallt der Wechsel beim 6581 (Filtertyp, Routing, Lautstärke).
 void load(const Patch& patch);
 
 void note_on(uint8_t note, uint8_t velocity);
