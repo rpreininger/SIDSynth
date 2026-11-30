@@ -42,10 +42,22 @@ public:
     }
 
     void write(const midifilter::Event& event) override {
+        // Ohne MIDI-OUT-Pin (Guition) ginge alles ins Leere — und bei 31 250 Baud wartete
+        // die Schleife trotzdem, bis die UART es hinausgeschoben hat.
+        if (tx_pin_ < 0) return;
         uint8_t bytes[3];
         const uint8_t length = midifilter::to_bytes(event, bytes);
         serial_.write(bytes, length);
     }
+
+    /// Alles Empfangene wegwerfen, etwa solange die Leitung gestört ist.
+    void discard() {
+        uint8_t bytes[64];
+        while (serial_.available() > 0) serial_.read(bytes, sizeof(bytes));
+        parser_.reset();
+    }
+
+    int rx_pin() const { return rx_pin_; }
 
 private:
     HardwareSerial& serial_;

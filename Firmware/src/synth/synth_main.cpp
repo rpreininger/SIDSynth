@@ -81,6 +81,29 @@ uint32_t g_led_off_at_ms = 0;
 #endif
 uint32_t g_last_midi_ms = 0;
 
+/// Mehr MIDI-Nachrichten verarbeitet eine Runde der Schleife nicht — sonst hielte ein
+/// Strom aus Müll Regler, Konsole und Anzeige auf.
+constexpr int kMaxMidiPerLoop = 32;
+
+#if !SYNTH_USB_HOST_MIDI
+// Wächter für die DIN-Leitung. In Ruhe liegt sie auf HIGH, ein Byte ist nach 0,32 ms vorbei
+// und endet immer mit einem HIGH-Stoppbit. Liest die Schleife mindestens 50-mal hintereinander
+// über mindestens 50 ms nur LOW, hängt die Leitung auf Masse (Wackelkontakt, Optokoppler ohne
+// Versorgung) — die UART liefert dann ~450 Müll-Nachrichten pro Sekunde (gemessen 30.11.).
+// Gesperrt bleibt der Eingang, bis die Leitung 200 ms lang nur HIGH war.
+constexpr uint32_t kMidiStuckMs = 50;
+constexpr uint32_t kMidiStuckSamples = 50;
+constexpr uint32_t kMidiClearMs = 200;
+struct MidiLine {
+    bool stuck = false;
+    uint32_t low_samples = 0;
+    uint32_t low_since_ms = 0;
+    uint32_t high_since_ms = 0;
+    uint32_t trips = 0;
+};
+MidiLine g_midi_line;
+#endif
+
 // MARK: - Ausgabe
 
 void append_json_string(String& out, const char* text) {
@@ -154,7 +177,7 @@ void notify(const String& text) {
 
 String status_line() {
     const EngineStats stats = engine::stats();
-    char text[240];
+    char text[320];
     int n = snprintf(text, sizeof(text),
                      "{\"load\":%.1f,\"max\":%.1f,\"gap\":%.1f,\"peak\":%d,\"usb\":%s,"
                      "\"port\":\"%s\",\"midi\":%u,\"heap\":%u,\"drop\":%u",
@@ -163,6 +186,10 @@ String status_line() {
                      static_cast<unsigned>(g_midi_in),
                      static_cast<unsigned>(ESP.getFreeHeap() / 1024),
                      static_cast<unsigned>(stats.dropped_commands));
+#if !SYNTH_USB_HOST_MIDI
+    n += snprintf(text + n, sizeof(text) - n, ",\"mstuck\":%s,\"mtrips\":%u",
+                  g_midi_line.stuck ? "true" : "false", static_cast<unsigned>(g_midi_line.trips));
+#endif
 #if SYNTH_HAS_DISPLAY
     const panel::Stats tafel = panel::stats();
     const uint32_t last = panel::last_frame_ms();
@@ -702,9 +729,45 @@ void forward(const midifilter::Event& event) {
     play(event);
 }
 
+#if !SYNTH_USB_HOST_MIDI
+/// true, solange die DIN-Leitung auf Masse hängt (siehe g_midi_line).
+bool midi_line_stuck() {
+    MidiLine& line = g_midi_line;
+    const uint32_t now = millis();
+    if (digitalRead(g_port.rx_pin()) == HIGH) {
+        line.low_samples = 0;
+        if (line.high_since_ms == 0) line.high_since_ms = now | 1;
+        if (line.stuck && now - line.high_since_ms >= kMidiClearMs) {
+            line.stuck = false;
+            notify("MIDI: Leitung wieder in Ordnung, Eingang offen");
+        }
+        return line.stuck;
+    }
+    line.high_since_ms = 0;
+    if (line.low_samples++ == 0) line.low_since_ms = now;
+    if (!line.stuck && line.low_samples >= kMidiStuckSamples &&
+        now - line.low_since_ms >= kMidiStuckMs) {
+        line.stuck = true;
+        ++line.trips;
+        // Was der Müll bis hierher angerichtet hat, zurücknehmen.
+        engine::all_notes_off();
+        engine::pitch_bend(0);
+        g_filter.reset();
+        notify("MIDI: Leitung hängt auf 0 V (Wackelkontakt?) - Eingang gesperrt");
+    }
+    return line.stuck;
+}
+#endif
+
 void poll_midi() {
+#if !SYNTH_USB_HOST_MIDI
+    if (midi_line_stuck()) {
+        g_port.discard();
+        return;
+    }
+#endif
     midifilter::Event event;
-    while (g_port.read(event)) {
+    for (int n = 0; n < kMaxMidiPerLoop && g_port.read(event); ++n) {
         ++g_midi_in;
         if (g_trace) trace(event);
         if (g_ezag) {
