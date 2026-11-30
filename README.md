@@ -1,138 +1,153 @@
-# MidiFilter
+# SIDSynth
 
-Führt die sechs Saitenkanäle einer Yamaha EZ-AG auf einen Kanal zusammen, wirft die von
-den Bund-Tasten erzeugten Noten weg und reduziert den Rest auf eine Stimme — damit ein
-monophoner Synth sinnvoll damit spielbar ist.
+Ein SID-Synthesizer: reSID rechnet den Soundchip des Commodore 64 nach, gespielt wird
+über MIDI. Derselbe Klangkern läuft dreifach:
 
-macOS zuerst, iOS ist vorbereitet: die gesamte Logik liegt plattformunabhängig im Paket
-`MidiFilterCore`, das App-Target baut bereits für beide Plattformen.
+- **als Gerät** auf einem ESP32-S3, mit DAC, vier Drehreglern und einem Klangeditor im
+  Browser,
+- **als App** für macOS, iPadOS und iOS, um Klänge am Rechner zu bauen,
+- **als VST3-Plug-in** für macOS.
 
-## Bauen und starten
+Alle drei übersetzen dieselben Quelldateien aus `Firmware/` und lesen dieselben Presets.
+Ein Preset geht ohne Umrechnung vom einen zum anderen. Der Klang ist bis auf Rundungen in
+der letzten Stelle derselbe.
+
+## Klang
+
+Aufgebaut wie die SidStation:
+
+- drei Oszillatoren auf einer Note (Wellenform, Transponierung, Feinstimmung, Pulsbreite,
+  SID-Hüllkurve, Sync, Ringmodulation)
+- der Filter des 6581 oder des 8580
+- eine Hüllkurve für Filter und Tonhöhe, zwei LFOs, Glide, Legato, Pitchbend
+
+Gerechnet wird mit reSID 0.16 im Modus `SAMPLE_FAST`, 44,1 kHz, mono. Die Modulation
+läuft alle 128 Samples, gut 344-mal pro Sekunde. Auf dem ESP32-S3 braucht das rund
+15–20 % eines Kerns.
+
+Es gibt 32 Presetplätze, die ersten 8 mit Werksklängen. Ein Preset ist eine kleine
+JSON-Datei mit einem ganzzahligen Wert je Parameter. Alle Parameter stehen in einer
+einzigen Tabelle, [`Firmware/src/synth/params.h`](Firmware/src/synth/params.h). Aus ihr
+bauen sich Klangerzeugung, Presets und Editor auf, ein neuer Parameter ist eine Zeile.
+
+## Die Geräte
+
+| | Guition JC4827W543 | ESP32-S3-DevKitC-1 („Box“) |
+|---|---|---|
+| Firmware | `pio run -e guition` | `pio run -e synth` |
+| Display | 4,3″, zeigt Preset, Regler, MIDI und Pegel | – |
+| MIDI | DIN-Eingang über Optokoppler | USB-Host für den CME C2MIDI Pro, MIDI OUT |
+| Audio | PCM5102A über I2S, Line-Pegel | PCM5102A über I2S, Line-Pegel |
+| Regler | Adafruit I2C Quad Rotary Encoder (5752) | dasselbe |
+| Stand | DAC und Regler laufen; der MIDI-Eingang hängt an einem Fehler der Adapterplatine | auf dem Board geprüft |
+
+Das Guition-Gerät ist das aktuelle. Auf der Bühne zeigt sein Display außerdem eine Tafel
+einer LED-Wand: ein 32×16-Bild, das per UDP kommt (Port 1337, PPM). Sobald jemand an
+einem Regler dreht, wechselt es für ein paar Sekunden auf die SID-Seite.
+
+Anschlusspläne: [docs/guition-verdrahtung.md](docs/guition-verdrahtung.md) für das
+Guition, [Firmware/README.md](Firmware/README.md) (Abschnitt „Der eingebaute
+SID-Synth“) für die Box.
+
+## Firmware bauen und flashen
+
+Mit [PlatformIO](https://platformio.org/). Die Plattform ist auf `espressif32@7.0.1`
+festgenagelt, also Arduino-Kern 2.0.17; der USB-Host-Teil ist nur dagegen geprüft.
 
 ```sh
-make run             # generiert das Projekt, baut und startet die App
-make test            # Unit-Tests der Filterlogik (ohne Xcode, ohne Hardware)
-make demo            # simulierte EZ-AG gegen die laufende App, kein Instrument nötig
-make firmware-test   # Tests der ESP32-Portierung, auf dem Rechner
-make synth-run       # SID-Synth am Mac: Presets bauen, siehe PORTIERUNG.md
-make synth-ipad      # dieselbe App aufs iPad (DEVICE=… für ein anderes Gerät)
-make synth-vst3      # SID-Synth als VST3-Plug-in für macOS (Cubase, Ableton, …)
-make synth-test      # Klangerzeugung der Box und Übertragen, auf dem Rechner
+cd Firmware
+pio run -e guition -t upload    # Guition-Gerät
+pio run -e synth -t upload      # DevKitC-Box
+pio run -t upload               # nur der EZ-AG-Filter, ohne Synth
 ```
 
-Ohne `make`:
+Presets und gespeicherte Einstellungen bleiben beim Flashen stehen.
+
+## Spielen und Klang bearbeiten
+
+- **Editor:** mit dem WLAN **SID-Synth** verbinden (Passwort `sid12345`), dann
+  http://sid.local oder http://192.168.4.1 öffnen. Jede Reglerbewegung ist nach wenigen
+  Millisekunden im Klang; eine Tastatur auf der Seite spielt Noten, auch ohne Instrument.
+  Unter „Einstellungen“ lassen sich alle Presets als eine Datei sichern und wieder
+  einspielen.
+- **Drehregler:** 1–3 verstellen je einen Parameter, voreingestellt Cutoff, Resonanz und
+  das Tempo von LFO 1, im Editor frei zuzuweisen. Ein Druck holt den gespeicherten Wert
+  zurück. Regler 4 blättert durch die Presets.
+- **MIDI:** Program Change wählt das Preset mit derselben Nummer (0 = Platz 1). Die
+  Engine spielt einstimmig, die zuletzt angeschlagene Note.
+- **Konsole** (USB, 115200 Baud) mit denselben Befehlen wie der Editor, zum Beispiel
+  `on 57 100`, `off 57`, `set f.cut 400`, `load 2`, `save 31`, `stat`, `peak`,
+  `miditrace 1`. In `Firmware/tools/`: `synth_console.py` schickt Befehle,
+  `synth_presets.py` sichert Presets über USB und spielt sie zurück, `synth_check.py`
+  ist ein Selbsttest.
+
+## App und Plug-in
+
+Gebaut wird am Mac, mit Xcode und [XcodeGen](https://github.com/yonaskolb/XcodeGen),
+für das Plug-in zusätzlich CMake und Ninja. JUCE 8.0.14 lädt CMake beim ersten Bauen
+selbst.
 
 ```sh
-xcodegen generate
-xcodebuild -project MidiFilter.xcodeproj -scheme MidiFilter \
-           -destination 'platform=macOS' -derivedDataPath build build
-open build/Build/Products/Debug/MidiFilter.app
+make synth-run     # App am Mac bauen und starten
+make synth-ipad    # dieselbe App aufs iPad (DEVICE=… für ein anderes Gerät)
+make synth-vst3    # Plug-in bauen, wie eine DAW laden und prüfen, installieren
+make synth-test    # Klangkern und Übertragen prüfen, ohne Xcode und ohne Gerät
+make synth-dmg     # signiert und beglaubigt als DMG, zum Weitergeben
 ```
+
+App und Plug-in zeigen denselben Web-Editor wie das Gerät, unverändert eingebettet. Ihre
+Presets liegen gemeinsam in `~/Library/Application Support/SIDSynth/Presets`. Über das
+Menü „Box“ holt die App die Presets vom Gerät und überträgt Klänge dorthin; der Rechner
+muss dafür im WLAN „SID-Synth“ sein.
+
+## Der EZ-AG-Filter
+
+Angefangen hat das Projekt als Filter für die Yamaha EZ-AG, eine MIDI-Gitarre. Er führt
+ihre sechs Saitenkanäle auf einen zusammen, verwirft die Noten der Bund-Tasten und
+Hammer-Ons und lässt nur eine Stimme übrig, damit ein monophoner Synth wie die SidStation
+damit spielbar ist. Den Filter gibt es als Mac-App (`make run`), als eigene Firmware und
+im Synth, dort im Editor unter „Einstellungen“ zuschaltbar. Aufbau und die Messungen am
+Instrument: [docs/midifilter.md](docs/midifilter.md).
 
 ## Aufbau
 
 ```
-Packages/MidiFilterCore/     plattformunabhängige Logik + Tests
-  MIDIEvent.swift            Nachrichtenmodell, Parsing, Notennamen
-  FilterConfig.swift         alle Einstellungen, Codable
-  EZAGFilter.swift           Kanal-Merge, Bund-Erkennung, Mono-Stimmenverwaltung
-  EventLog.swift             Ringpuffer für den Monitor, Export
-Sources/MIDI/                CoreMIDI (läuft auf macOS und iOS)
-  MIDISender.swift           Universal MIDI Packets senden/parsen, Zeitbasis
-  MIDIRouter.swift           Brücke zwischen MIDI-Thread und App
-  MIDIEngine.swift           Client, Ports, Geräteliste, Persistenz
-Sources/App/                 SwiftUI
-Firmware/                    ESP32-S3: dieselbe Logik in C++, siehe Firmware/README.md
-Tools/                       midi-capture.swift, fake-ezag.swift
-SIDSynth/                    App für Presets (Mac, iPad, iPhone): Klangerzeugung + Editor der Box
+Firmware/                  ESP32-S3, PlatformIO
+  src/synth/               der Synth: Parametertabelle, Klangkern, Presets, Webserver,
+                           Regler, Display, Tafel; board.h mit allen Pins
+  src/midi_filter.*        EZ-AG-Filter in C++, src/midi_event.* der MIDI-Parser
+  lib/reSID/               reSID 0.16 von Dag Lem
+  web/index.html           der Editor, wird beim Bauen in die Firmware gepackt
+  tools/                   Konsole, Presets über USB, Selbsttest
+  test/                    Tests des Filters, laufen am Rechner (make firmware-test)
+SIDSynth/
+  Core/                    Hülle um den Klangkern für App und Plug-in
+  App/                     App für macOS, iPadOS, iOS (SwiftUI)
+  Plugin/                  VST3-Plug-in (JUCE), mit Tests
+  Release/                 Signieren, DMG, TestFlight
+Packages/MidiFilterCore/   EZ-AG-Filter in Swift, mit Tests
+Sources/, Tools/           Mac-App MidiFilter und Werkzeuge dazu
+Spikes/sid-bench/          Messfirmwares: Last von reSID, alles gleichzeitig
+docs/                      Verdrahtung, Fotos, Preset-Sicherung
 ```
 
-Die App legt immer zwei virtuelle Ports an:
+## Weiterlesen
 
-- **MidiFilter In** — hier kann Software hineinsenden (wird immer verarbeitet)
-- **MidiFilter Out** — hier hängen sich Software-Synths und DAWs ein
+- [Firmware/README.md](Firmware/README.md) – Firmware, Verdrahtung der Box, alle
+  Konsolenbefehle
+- [docs/guition-verdrahtung.md](docs/guition-verdrahtung.md) – Anschlussplan des
+  Guition-Geräts
+- [PORTIERUNG.md](PORTIERUNG.md) – App und Plug-in: wie der Klangkern geteilt wird und
+  was „1:1“ heißt
+- [NOTES.md](NOTES.md) – Stand, nächste Schritte, Diagnose-Fallen, Messwerte
+- [docs/midifilter.md](docs/midifilter.md) – die Mac-App MidiFilter und das gemessene
+  Verhalten der EZ-AG
 
-Zusätzlich lassen sich beliebige Hardware-Eingänge und -Ausgänge auswählen
-(z. B. `ESI MIDIMATE eX Anschluss 1`).
+## Lizenzen
 
-## Signalweg
-
-```
-Eingänge (Kanal 1–6)
-      ↓  Kanalfilter        Kanäle ausserhalb des Bereichs: verwerfen oder durchlassen
-      ↓  Bund-Unterdrückung Note On der Bund-Tasten verwerfen (+ zugehöriges Note Off)
-      ↓  Merge              alles auf den Ausgangskanal
-      ↓  Monophonie         Notenstack, Priorität, Legato, Transponierung
-Ausgänge
-```
-
-## Gemessenes Verhalten der EZ-AG
-
-Am 2026-08-20 am Instrument aufgezeichnet. Diese Messungen sind die Grundlage der
-Voreinstellung „EZ-AG → Mono-Synth" und als Regressionstests festgehalten
-(`testMeasuredFretAndPluckSequence`, `testMeasuredHammerOnSequence`).
-
-**Saite N sendet auf Kanal N.** Leer angeschlagen:
-
-| Kanal | 6 | 5 | 4 | 3 | 2 | 1 |
-|---|---|---|---|---|---|---|
-| Note | E2 (40) | A2 (45) | D3 (50) | G3 (55) | B3 (59) | E4 (64) |
-
-**Ein Anschlag sendet kein Note Off.** Die Saite klingt unbegrenzt weiter, bis sie erneut
-angeschlagen, gegriffen oder losgelassen wird.
-
-**Greifen auf einer klingenden Saite** beendet die alte Note und sendet die neue:
-
-```
-0.000  ch6  Note Off  E2 (40)          klingende leere Saite endet
-0.001  ch6  Note On   B2 (47)  v16     die Bund-Note
-1.048  ch6  Note Off  B2 (47)
-1.049  ch6  Note On   B2 (47)  v92     der Anschlag
-1.683  ch6  Note Off  B2 (47)          Bund losgelassen
-```
-
-Bund-Druck und Anschlag sind **strukturell nicht zu unterscheiden** — beide sind ein
-`Note Off` gefolgt von einem `Note On` nach etwa einer halben Millisekunde. Eine
-Retrigger-Erkennung kann hier nichts ausrichten. Der einzige Unterschied ist die
-Velocity: **Bund immer exakt 16**, Anschläge zwischen 48 und 96. Die Schwelle liegt
-deshalb bei 32.
-
-**Hammer-On und Pull-Off** kommen dagegen mit voller Velocity und sind über die
-Velocity nicht greifbar. Die EZ-AG kündigt sie aber jeweils rund eine Millisekunde
-vorher mit `CC 84` an (Portamento Control, Wert = Ausgangsnote):
-
-```
-1.327  ch1  Note On   C5  (72) v96     Anschlag
-1.935  ch1  CC 84  72
-1.936  ch1  Note On   C#5 (73) v96     Hammer-On
-1.936  ch1  Note Off  C5  (72)         die alte Note endet erst danach
-```
-
-Werden Hammer-Ons unterdrückt, muss das `Note Off` der ersetzten Note **mit**
-verworfen werden — sonst verstummt der Synth beim Griffwechsel, statt die angeschlagene
-Note weiterzuführen. Das letzte Loslassen muss dagegen durchkommen, sonst hängt die Note.
-
-## Vorgehen bei einem anderen Instrument
-
-1. Instrument und Synth in der App ankreuzen.
-2. Voreinstellung **Diagnose** — alles geht unverändert durch.
-3. Im Monitor „nur Noten" einschalten, dann sauber getrennt spielen: erst nur greifen,
-   dann nur leere Saiten anschlagen, dann greifen und anschlagen.
-4. **Log kopieren** und auswerten: **Δ ms** zeigt die Struktur, **Velocity** trennt die
-   Auslöser, **Kanal** zeigt die Zuordnung.
-
-Der Monitor markiert in der Spalte „Filter", warum eine Nachricht verworfen wurde —
-`Bund`, `Hammer-On`, `Off verworfen`, `Kanal`.
-
-## Stand
-
-- Filterlogik: 30 Unit-Tests, alle grün, darunter zwei real gemessene Sequenzen
-- Ende-zu-Ende über echtes CoreMIDI geprüft, Latenz 0,1–0,4 ms
-- An der echten EZ-AG eingestellt und gespielt
-- Offen: iOS-Build
-
-## iOS
-
-Das App-Target baut bereits für iOS (`supportedDestinations`), `UIBackgroundModes: audio`
-ist gesetzt, damit MIDI im Hintergrund weiterläuft. Zum Bauen auf ein Gerät fehlt nur ein
-Signing-Team in `project.yml`.
+- reSID steht unter der GPL-2.0-or-later ([Firmware/lib/reSID/COPYING](Firmware/lib/reSID/COPYING)).
+  Synth-Firmware, App und Plug-in binden es ein; wer sie weitergibt, muss den Quelltext
+  unter der GPL mitgeben. Die reine Filter-Firmware bindet reSID nicht ein.
+- Das Plug-in nutzt JUCE 8 und steht damit unter der AGPLv3.
+- Der USB-Transport stammt aus ESP32_Host_MIDI von Saulo Veríssimo, MIT
+  ([Firmware/src/USBConnection.LICENSE](Firmware/src/USBConnection.LICENSE)).
