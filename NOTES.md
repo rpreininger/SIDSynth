@@ -1,10 +1,30 @@
 # SID-Synth — Projektnotizen
 
-**Stand: 30.11.2026** — Branch `sid-guition` (gepusht 19.11., nicht gemergt). **Neues
-Gerät:** der Synth zieht auf ein **Guition JC4827W543** (4,3″-Display) um, weil das
+**Stand: 01.12.2026** — Branch `sid-guition` (gepusht, nicht gemergt). Das Repo heißt auf
+GitHub seit 01.12. **SIDSynth** (vorher EZ-AG-hexmono), der Ordner hier noch wie früher.
+**Neues Gerät:** der Synth zieht auf ein **Guition JC4827W543** (4,3″-Display) um, weil das
 Display der alten Box zu klein war — und dasselbe Gerät ersetzt auf der Bühne das
 **iPixel-Bluetooth-Panel** als vierte Flaschen-Taschen-Tafel. Der Tab5 bleibt allein
 die Bühnen-Zuspielung (midi-ft-bridge). Siehe Abschnitt „Guition-Gerät“.
+
+Sitzung 01.12. in Kürze:
+- **Repo umbenannt** in SIDSynth, neue [README.md](README.md) fürs ganze Projekt (Gerät,
+  App, Plugin); die alte MidiFilter-README liegt unter [docs/midifilter.md](docs/midifilter.md).
+- **Probelauf Guition + Tab5** (Tab5 `stress 30 240`, nach 16 min für den MIDI-Test
+  abgebrochen): kein Neustart, Audio-Lücke höchstens 3,0 ms, Heap 140–141 KB,
+  Presetwechsel mit Überblendung höchstens 122 (Falle 18 hält).
+- **MIDI mit Kabel getestet:** ein Synth über TRS–TRS (3,5 mm) an der Buchse der
+  Adapterplatine — keine einzige Note kam an, weil IO16 schon vorher auf 0 V lag, auch
+  ohne Kabel (G3). Neu: die Leitung zappelt nur, wenn jemand das Gerät anfasst — dreimal
+  genau zu den Drehs am Encoder. Spricht für Wackelkontakt oder Lötbrücke auf der
+  Adapterplatine. Ungeprüft, ob es stattdessen elektrisch vom I2C kommt (P4 und P5
+  teilen IO17/18): dazu per Konsole `turn` schicken, ohne das Gerät zu berühren.
+- **Lücke im Wächter:** während die Leitung zappelte, kamen trotzdem ~21 900
+  Müll-Nachrichten durch (Falle 17, G8).
+- **MIDI-Diagnose auf dem Display** für den Löter: `screen midi`, siehe „Guition-Gerät“
+  und [docs/guition-verdrahtung.md](docs/guition-verdrahtung.md). Geflasht, auf dem
+  Gerät noch nicht angesehen. `stat` hat dazu `mlow`.
+- Der Preset-Encoder blättert nur durch die Plätze 1–8 — kein Fehler (Falle 20).
 
 Sitzung 30.11. in Kürze:
 - **DAC am Guition läuft** (G2 erledigt): Ton aus der Klinke des PCM5102, Encoder
@@ -150,6 +170,21 @@ Tab5), `tafel` (empfangenes Bild als Helligkeitsstufen), `wifi [<ssid> <pw> | -]
 `reboot`, `flip sid|tafel|beide|aus` (welches Bild auf dem Kopf steht). Die Konsole
 schreibt das WLAN-Passwort nicht zurück.
 
+**MIDI-Diagnose** (`screen midi`, seit 01.12.): eine Seite für Arbeiten an der
+Hardware, ohne Rechner abzulesen. Sie zeigt:
+- den Zustand der Leitung: „in Ordnung“ (grün), „WACKELT“ (orange: gesperrt oder in
+  den letzten 5 s gesperrt gewesen), „HÄNGT AUF 0 V“ (rot);
+- den Anteil 0 V der letzten Sekunde als Balken;
+- „Eingang offen/gesperrt“ mit der Zahl der Sperren;
+- die Zahl der durchgelassenen Nachrichten und den Pegel an IO16 jetzt (3,3 V / 0 V);
+- die letzten fünf Nachrichten, roh vor dem EZ-AG-Filter (Kanal, Note mit Namen,
+  Velocity, CC, Pitchbend).
+
+Die Seite steht richtig herum, wird höchstens alle 100 ms neu gezeichnet und bleibt
+über einen Neustart (NVS `diag`). Zurück mit `screen auto`. **„Eingang gesperrt“** ist
+der Wächter aus Falle 17, kein Schalter: IO16 liegt auf 0 V. Ist die Leitung heil, steht
+dort auch ohne Kabel „Eingang offen“.
+
 ## Ziel
 
 Aus der EZ-AG-Filter-Box einen SID-Synthesizer machen: der ESP32-S3 rechnet einen
@@ -204,6 +239,17 @@ G3. **MIDI-Eingang reparieren, dann testen.** Am 30.11. lag IO16 (P3 Pin 4) daue
     Messen: P3 Pin 4 gegen GND (soll 3,3 V), Versorgung am Optokoppler, Durchgang
     MIDI in ↔ GND. Erst dann DG-20 mit `miditrace 1`. `stat` zeigt `"mstuck":true`,
     solange die Leitung hängt.
+    **01.12.:** auch mit einem Synth an TRS–TRS kam nichts an. Die Leitung zappelt, wenn
+    jemand das Gerät anfasst. Für den Löter, Schritt für Schritt:
+    1. P3 Pin 4 gegen GND messen (soll 3,3 V sein).
+    2. Den Draht vom MIDI-Modul an P3 Pin 4 abziehen und noch einmal messen:
+       3,3 V → Fehler im Modul oder in dessen Verdrahtung; weiter 0 V → Brücke an P3.
+    3. Ohne Rechner prüfen: `screen midi` (MIDI-Diagnose). Ist alles heil, steht dort ohne
+       Kabel „in Ordnung“, und Tasten am Synth erscheinen als Zeilen.
+
+    Danach klären, wie die TRS-Buchse belegt ist (Typ A oder B, muss zum Kabel bzw. Synth
+    passen), und in docs/guition-verdrahtung.md eintragen. Welcher Synth am 01.12.
+    dranhing, ist noch nicht notiert.
 G4. **Ohne Tab5 mit gespeichertem Bühnen-WLAN:** stört das ständige Suchen nach
     `strato_accesspoint` das eigene WLAN „SID-Synth“ (Editor am iPhone)? Wenn ja: seltener
     suchen oder nur auf Kanal 6.
@@ -214,6 +260,9 @@ G5. Bühnen-Durchlauf: alle drei Tafeln + Tafel D, Fantom-Pads, eine Stunde; dab
 G6. Tafel D auch in die config.json der Mac-App (statt des iPixel-Eintrags), falls die
     Mac-App ohne Tab5 spielen soll — dann muss das Gerät in deren Netz.
 G7. Commits: `sid-guition` hier, `tab5-playout` (main.c, config.c) in midi-ft-bridge.
+G8. **Wächter härten** (Falle 17): beim Wiederöffnen die UART leeren und den Running
+    Status zurücksetzen, kurze LOW-Pulse (< 50 ms) mitzählen. Prüfen: Leitung zappeln
+    lassen → `"midi"` in `stat` darf nicht steigen.
 
 **Alte Liste (DevKitC-Box), Punkte 1–3 gehen in G2/G3 auf, Punkt 7 entfällt:**
 
@@ -414,7 +463,13 @@ pio run -e guition -t upload --upload-port COM15   # Presets und WLAN-Daten blei
    tot, die Engine läuft weiter. Seit 30.11. sperrt ein Wächter in `poll_midi()` den
    Eingang (50 ms nur LOW → gesperrt, 200 ms HIGH → wieder offen), `stat` zeigt
    `mstuck`/`mtrips`, der Web-Editor rot „DIN-MIDI gestört“. Ob die Leitung hängt, sieht
-   man ohne Konsole per JTAG am GPIO-Eingangsregister (Bit 16 von 0x6000403C).
+   man ohne Konsole per JTAG am GPIO-Eingangsregister (Bit 16 von 0x6000403C), seit
+   01.12. auch auf dem Display (`screen midi`) und in `stat` als `mlow` (Anteil 0 V der
+   letzten Sekunde, Prozent).
+   **Lücke (01.12.):** zappelt die Leitung, statt zu hängen, rutschen kurze LOW-Pulse
+   (< 50 ms) und Bytes aus dem Moment des Wiederöffnens durch. Das sind Nullbytes, aus
+   denen der Running Status „Kanal 1 Off 0 0“ macht; beim Test ~21 900 Nachrichten.
+   Behebung steht aus (G8).
 18. **Klangwechsel beim 6581:** Filtertyp, Routing (`o*.filt`) und Chip verschieben den
    Gleichanteil — direkt umgeschaltet knallt das bis 32 767. `engine::load()` blendet
    deshalb aus, schaltet im Stillen um und blendet nach 58 ms wieder ein (Befehl
@@ -426,6 +481,9 @@ pio run -e guition -t upload --upload-port COM15   # Presets und WLAN-Daten blei
    eingetragen und das Gerät neu gesteckt werden — sonst `LIBUSB_ERROR_NOT_FOUND`.
    Dieses OpenOCD kennt die Tasks von IDF 4.4 nicht (alle zeigen denselben Rahmen):
    TCBs von Hand lesen. Jeder Halt hält das ganze Gerät an — Ton, Anzeige, WLAN.
+20. **Preset-Encoder blättert nur 1–8:** `presets::step` überspringt leere Plätze, und
+   belegt sind nur die 8 Werksklänge. Kein Fehler — ein Klang auf Platz 9 oder höher
+   gespeichert, und der Encoder kommt auch dorthin.
 
 ## Messwerte
 

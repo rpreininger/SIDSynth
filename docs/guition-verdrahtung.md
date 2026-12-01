@@ -116,6 +116,12 @@ An der Konsole (USB-C, am Firmen-PC COM15):
    `MIDI  Kanal … On …`. Kommt nichts: Modul-Versorgung (3,3 V an P4) und die Leitung an
    IO16 prüfen; kommen Zeilen ohne Spielen: Modul-Ausgang offen oder falsch herum.
 4. `stat` zeigt `"midi":<Anzahl>` — zählt jede empfangene MIDI-Nachricht.
+5. **Ohne Rechner:** einmal an der Konsole `screen midi`. Das Display zeigt dann die
+   MIDI-Diagnose, auch nach einem Neustart: den Zustand der Leitung an IO16, ob der
+   Eingang offen oder gesperrt ist, und die letzten fünf Nachrichten. „Eingang gesperrt“
+   bzw. „HÄNGT AUF 0 V“ heißt: IO16 liegt auf 0 V (Lötbrücke, Modul ohne Versorgung,
+   Wackelkontakt). Heil ist die Leitung, wenn ohne Kabel „in Ordnung“ und „jetzt 3,3 V“
+   dasteht. Zurück zum Normalbetrieb mit `screen auto`.
 
 Andere Pins wählen: in [`board.h`](../Firmware/src/synth/board.h) unter
 `BOARD_GUITION_JC4827W543` (`kI2sBckPin`, `kI2sWsPin`, `kI2sDoutPin`, `kMidiRxPin`), dann
