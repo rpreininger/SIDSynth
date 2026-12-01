@@ -100,6 +100,12 @@ struct MidiLine {
     uint32_t low_since_ms = 0;
     uint32_t high_since_ms = 0;
     uint32_t trips = 0;
+    // Anteil auf 0 V je volle Sekunde, für `stat` und die MIDI-Diagnose am Display:
+    // jede Runde der Schleife eine Probe, also rund tausend je Sekunde.
+    uint32_t window_ms = 0;
+    uint32_t window_low = 0;
+    uint32_t window_all = 0;
+    uint16_t low_permille = 0;
 };
 MidiLine g_midi_line;
 #endif
@@ -187,8 +193,9 @@ String status_line() {
                      static_cast<unsigned>(ESP.getFreeHeap() / 1024),
                      static_cast<unsigned>(stats.dropped_commands));
 #if !SYNTH_USB_HOST_MIDI
-    n += snprintf(text + n, sizeof(text) - n, ",\"mstuck\":%s,\"mtrips\":%u",
-                  g_midi_line.stuck ? "true" : "false", static_cast<unsigned>(g_midi_line.trips));
+    n += snprintf(text + n, sizeof(text) - n, ",\"mstuck\":%s,\"mtrips\":%u,\"mlow\":%u",
+                  g_midi_line.stuck ? "true" : "false", static_cast<unsigned>(g_midi_line.trips),
+                  static_cast<unsigned>(g_midi_line.low_permille / 10));
 #endif
 #if SYNTH_HAS_DISPLAY
     const panel::Stats tafel = panel::stats();
@@ -404,6 +411,10 @@ void update_display() {
     view.encoders = g_controls_present;
     web::network_text(view.net, sizeof(view.net));
     display::set_view(view);
+#if !SYNTH_USB_HOST_MIDI
+    display::set_midi_status({g_midi_line.stuck, g_midi_line.low_permille, g_midi_line.trips,
+                              static_cast<uint32_t>(g_midi_in)});
+#endif
 }
 
 /// Eine Einstellung, die fehlen darf — getString() schreibt sonst einen Fehler auf die Konsole.
@@ -561,12 +572,19 @@ void handle(char* line) {
         Serial.println("MIDI kommt über DIN, nicht über USB");
 #endif
     } else if (strcmp(command, "screen") == 0) {
-        // screen auto|sid|tafel|farben: was das Display zeigt, auto = Normalbetrieb
+        // screen auto|sid|tafel|farben|midi: was das Display zeigt, auto = Normalbetrieb.
+        // midi (die MIDI-Diagnose) bleibt auch über einen Neustart stehen — beim Löten wird
+        // das Gerät aus- und eingesteckt —, bis ein anderes screen kommt.
         display::Mode mode = display::Mode::Auto;
         if (strcmp(args, "sid") == 0) mode = display::Mode::Sid;
         else if (strcmp(args, "tafel") == 0) mode = display::Mode::Panel;
         else if (strcmp(args, "farben") == 0) mode = display::Mode::Colors;
+        else if (strcmp(args, "midi") == 0) mode = display::Mode::Midi;
         display::set_mode(mode);
+        const bool diag = mode == display::Mode::Midi;
+        if (diag != g_settings.getBool("diag", false)) {
+            while_muted([diag] { return g_settings.putBool("diag", diag) > 0; });
+        }
         Serial.printf("SCREEN %s\n", *args != '\0' ? args : "auto");
     } else if (strcmp(command, "flip") == 0) {
         // flip sid|tafel|beide|aus: welches Bild um 180° gedreht steht (wird gespeichert);
@@ -734,7 +752,16 @@ void forward(const midifilter::Event& event) {
 bool midi_line_stuck() {
     MidiLine& line = g_midi_line;
     const uint32_t now = millis();
-    if (digitalRead(g_port.rx_pin()) == HIGH) {
+    const bool high = digitalRead(g_port.rx_pin()) == HIGH;
+    ++line.window_all;
+    if (!high) ++line.window_low;
+    if (now - line.window_ms >= 1000) {
+        line.low_permille = static_cast<uint16_t>(line.window_low * 1000 / line.window_all);
+        line.window_ms = now;
+        line.window_low = 0;
+        line.window_all = 0;
+    }
+    if (high) {
         line.low_samples = 0;
         if (line.high_since_ms == 0) line.high_since_ms = now | 1;
         if (line.stuck && now - line.high_since_ms >= kMidiClearMs) {
@@ -770,6 +797,8 @@ void poll_midi() {
     for (int n = 0; n < kMaxMidiPerLoop && g_port.read(event); ++n) {
         ++g_midi_in;
         if (g_trace) trace(event);
+        display::midi_message(event.channel, static_cast<uint8_t>(event.kind), event.data1,
+                              event.data2);
         if (g_ezag) {
             const midifilter::Result result = g_filter.process(event);
             for (uint8_t i = 0; i < result.count; ++i) forward(result.events[i]);
@@ -838,6 +867,13 @@ void setup() {
     for (uint8_t i = 0; i < panic.count && g_thru; ++i) g_port.write(panic.events[i]);
 
     display::set_flip(g_settings.getUChar("flip", display::kFlipSid));
+#if !SYNTH_USB_HOST_MIDI
+    display::set_midi_pin(board::kMidiRxPin);
+#endif
+    if (g_settings.getBool("diag", false)) {
+        display::set_mode(display::Mode::Midi);
+        Serial.println("SCREEN midi (MIDI-Diagnose, zurück mit: screen auto)");
+    }
     display::begin();
     if (display::present()) Serial.printf("FLIP  auf dem Kopf: %s\n", kFlipNames[display::flip() & 3]);
     const String sta_ssid = setting_string("sta_ssid");

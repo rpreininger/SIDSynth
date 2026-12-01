@@ -60,6 +60,17 @@ std::atomic<uint32_t> g_busy_permille{0};
 std::atomic<uint32_t> g_frames{0};
 std::atomic<uint32_t> g_worst_us{0};
 
+// MIDI-Diagnose: die letzten Nachrichten als Ring, dazu der Stand des Wächters.
+struct MidiRow {
+    uint32_t number;
+    uint8_t channel, kind, data1, data2;
+};
+constexpr int kMidiRows = 5;
+MidiRow g_midi_rows[kMidiRows];  // unter g_mux; die neueste steht bei (g_midi_total - 1)
+uint32_t g_midi_total = 0;       // unter g_mux
+MidiStatus g_midi_status;        // unter g_mux
+std::atomic<int> g_midi_pin{-1};
+
 // MARK: - Text
 
 /// Das eingebaute 5×7-Font folgt Codepage 437: die Umlaute des Editors dorthin
@@ -308,6 +319,126 @@ bool draw_panel(bool full) {
     return true;
 }
 
+// MARK: - MIDI-Diagnose
+
+constexpr int kMidiListY = 182;
+constexpr int kMidiRowH = 18;
+constexpr int kMidiBarY = 88;
+constexpr uint32_t kMidiDrawMs = 100;  // höchstens zehnmal pro Sekunde — bei Müll auf der
+                                       // Leitung kämen sonst Hunderte Zeilen je Sekunde
+constexpr uint32_t kWobbleMs = 5000;   // so lange nach einer Sperre gilt die Leitung als wackelig
+
+const char* const kNoteNames[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+
+void format_midi(const MidiRow& r, char* out, size_t size) {
+    char what[32];
+    const unsigned d1 = r.data1, d2 = r.data2;
+    switch (r.kind) {
+        case 0:
+        case 1:
+            snprintf(what, sizeof(what), "%s %s%d (%u) v%u", r.kind == 1 ? "Note an " : "Note aus",
+                     kNoteNames[d1 % 12], static_cast<int>(d1 / 12) - 1, d1, d2);
+            break;
+        case 2: snprintf(what, sizeof(what), "Druck %u: %u", d1, d2); break;
+        case 3: snprintf(what, sizeof(what), "CC %u = %u", d1, d2); break;
+        case 4: snprintf(what, sizeof(what), "Programm %u", d1); break;
+        case 5: snprintf(what, sizeof(what), "Druck %u", d1); break;
+        case 6:
+            snprintf(what, sizeof(what), "Pitchbend %+d", static_cast<int>((d2 << 7) | d1) - 8192);
+            break;
+        default: snprintf(what, sizeof(what), "?"); break;
+    }
+    snprintf(out, size, "%6lu K%-2u %s", static_cast<unsigned long>(r.number % 1000000),
+             r.channel + 1u, what);
+}
+
+/// Groß oben, was mit der Leitung ist; darunter der Anteil auf 0 V als Balken, die Zähler
+/// und die letzten Nachrichten (neueste oben). Gezeichnet wird nur, was sich geändert hat.
+void draw_midi(bool full) {
+    static MidiStatus drawn;
+    static uint32_t drawn_total = 0;
+    static int drawn_state = -1;
+    static int drawn_pin_level = -1;
+    static uint32_t last_trips = 0;
+    static uint32_t trip_ms = 0;
+
+    MidiStatus st;
+    MidiRow rows[kMidiRows];
+    uint32_t total;
+    portENTER_CRITICAL(&g_mux);
+    st = g_midi_status;
+    total = g_midi_total;
+    memcpy(rows, g_midi_rows, sizeof(rows));
+    portEXIT_CRITICAL(&g_mux);
+
+    const uint32_t now = millis();
+    if (st.trips != last_trips) {
+        last_trips = st.trips;
+        trip_ms = now | 1;
+    }
+    const bool recent_trip = trip_ms != 0 && now - trip_ms < kWobbleMs;
+    // Gültiges MIDI liegt nie länger als 0,3 ms am Stück auf 0 V; jede Sperre (50 ms auf
+    // 0 V) heißt also: Verdrahtung. 2 = hängt, 1 = wackelt, 0 = in Ordnung.
+    const int state = st.stuck && st.low_permille >= 990 ? 2 : (st.stuck || recent_trip) ? 1 : 0;
+    const int pin = g_midi_pin.load();
+    const int pin_level = pin >= 0 ? digitalRead(pin) : -1;
+
+    if (full) {
+        g_gfx->fillScreen(kBack);
+        g_gfx->fillRect(0, 0, kW, kHeadH, kHeadBack);
+        field(12, 10, 3, 13, kText, kHeadBack, "MIDI-Diagnose");
+        char text[16];
+        snprintf(text, sizeof(text), "DIN IO%d", pin);
+        field(kW - 12 - 8 * 12, 16, 2, 8, kDim, kHeadBack, text, 1);
+        field(kBarX, kMidiBarY + 24, 2, 26, kDim, kBack, "Anteil 0 V, letzte Sekunde");
+        g_gfx->drawFastHLine(0, kMidiListY - 7, kW, kTrack);
+        drawn_state = -1;
+        drawn_pin_level = -2;
+    }
+    if (state != drawn_state) {
+        static const char* const kStateText[3] = {"in Ordnung", "WACKELT", "HÄNGT AUF 0 V"};
+        static const uint16_t kStateColor[3] = {kGreen, kOrange, kRed};
+        char text[40];
+        snprintf(text, sizeof(text), "Leitung: %s", kStateText[state]);
+        field(kBarX, 56, 3, 25, kStateColor[state], kBack, text);
+        drawn_state = state;
+    }
+    if (full || st.low_permille != drawn.low_permille) {
+        const int fill = static_cast<int>(static_cast<long>(st.low_permille) * kBarW / 1000);
+        g_gfx->fillRect(kBarX, kMidiBarY, fill, 18, kRed);
+        g_gfx->fillRect(kBarX + fill, kMidiBarY, kBarW - fill, 18, kTrack);
+        char text[16];
+        snprintf(text, sizeof(text), "%u %%", static_cast<unsigned>((st.low_permille + 5) / 10));
+        field(kW - 12 - 6 * 12, kMidiBarY + 24, 2, 6, kText, kBack, text, 1);
+    }
+    if (full || st.stuck != drawn.stuck || st.trips != drawn.trips) {
+        field(kBarX, 140, 2, 16, st.stuck ? kRed : kGreen, kBack,
+              st.stuck ? "Eingang gesperrt" : "Eingang offen");
+        char text[24];
+        snprintf(text, sizeof(text), "Sperren %lu", static_cast<unsigned long>(st.trips));
+        field(kW - 12 - 18 * 12, 140, 2, 18, kText, kBack, text, 1);
+    }
+    if (full || st.messages != drawn.messages || pin_level != drawn_pin_level) {
+        char text[32];
+        snprintf(text, sizeof(text), "Nachrichten %lu", static_cast<unsigned long>(st.messages));
+        field(kBarX, 160, 2, 20, kText, kBack, text);
+        const char* level = pin_level < 0 ? "" : pin_level ? "jetzt 3,3 V" : "jetzt 0 V";
+        field(kW - 12 - 12 * 12, 160, 2, 12, pin_level == 0 ? kRed : kDim, kBack, level, 1);
+        drawn_pin_level = pin_level;
+    }
+    if (full || total != drawn_total) {
+        for (int i = 0; i < kMidiRows; ++i) {
+            char text[48] = "";
+            if (static_cast<uint32_t>(i) < total) {
+                format_midi(rows[(total - 1 - i) % kMidiRows], text, sizeof(text));
+            }
+            field(kBarX, kMidiListY + i * kMidiRowH, 2, 38, i == 0 ? kText : kDim, kBack, text);
+        }
+        drawn_total = total;
+    }
+    drawn = st;
+}
+
 // MARK: - Farbprobe
 
 /// Vier Balken mit Namen darunter: stimmt, was dasteht, mit der Farbe überein, sind
@@ -375,6 +506,15 @@ void task(void*) {
                 if (full) draw_colors();
                 drew = full;
                 break;
+            case Mode::Midi: {
+                static uint32_t last_ms = 0;
+                drew = full || now - last_ms >= kMidiDrawMs;
+                if (drew) {
+                    draw_midi(full);
+                    last_ms = now;
+                }
+                break;
+            }
             default: {
                 portENTER_CRITICAL(&g_mux);
                 const uint32_t version = g_view_version;
@@ -440,6 +580,21 @@ bool present() { return g_present; }
 void set_flip(uint8_t flags) { g_flip.store(flags & (kFlipSid | kFlipPanel)); }
 uint8_t flip() { return g_flip.load(); }
 
+void set_midi_pin(int pin) { g_midi_pin.store(pin); }
+
+void set_midi_status(const MidiStatus& status) {
+    portENTER_CRITICAL(&g_mux);
+    g_midi_status = status;
+    portEXIT_CRITICAL(&g_mux);
+}
+
+void midi_message(uint8_t channel, uint8_t kind, uint8_t data1, uint8_t data2) {
+    portENTER_CRITICAL(&g_mux);
+    g_midi_rows[g_midi_total % kMidiRows] = {g_midi_total + 1, channel, kind, data1, data2};
+    ++g_midi_total;
+    portEXIT_CRITICAL(&g_mux);
+}
+
 Stats stats() {
     return {g_busy_permille.load() / 10.0f, static_cast<uint16_t>(g_frames.load()),
             g_worst_us.load() / 1000.0f};
@@ -460,6 +615,9 @@ Mode mode() { return Mode::Auto; }
 bool present() { return false; }
 void set_flip(uint8_t) {}
 uint8_t flip() { return 0; }
+void set_midi_pin(int) {}
+void set_midi_status(const MidiStatus&) {}
+void midi_message(uint8_t, uint8_t, uint8_t, uint8_t) {}
 Stats stats() { return {0, 0, 0}; }
 }  // namespace display
 }  // namespace synth

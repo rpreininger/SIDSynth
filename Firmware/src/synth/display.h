@@ -1,9 +1,10 @@
 // Das 4,3″-Display des Guition-Boards (480×272).
 //
-// Zwei Bilder:
+// Zwei Bilder im Betrieb, dazu eine Seite für Arbeiten an der Hardware:
 //   Tafel     — im Konzert die vierte Tafel: das 32×16-Bild vom Tab5, jeder Punkt als
 //               Block von 15×15 Pixeln (480×240, oben und unten 16 Pixel schwarz)
 //   SID-Seite — Platz und Name des Presets, die drei Live-Regler, Pegel, MIDI, Netz
+//   MIDI-Diagnose — nur auf Befehl (`screen midi`), siehe unten
 // Die SID-Seite erscheint, sobald jemand an einem Encoder dreht oder drückt, und
 // bleibt vier Sekunden nach dem letzten Dreh. Kommt seit zwei Sekunden kein Bild vom
 // Tab5 (Probe, kein Konzert), bleibt sie ganz stehen.
@@ -45,11 +46,26 @@ void set_view(const View& view);
 /// Jemand hat am Encoder gedreht oder gedrückt: SID-Seite zeigen.
 void wake();
 
-enum class Mode : uint8_t { Auto, Sid, Panel, Colors };
+enum class Mode : uint8_t { Auto, Sid, Panel, Colors, Midi };
 /// Für Tests an der Konsole (`screen ...`); Auto ist der Normalbetrieb.
 void set_mode(Mode mode);
 Mode mode();
 bool present();
+
+/// MIDI-Diagnose (`screen midi`): Pegel der DIN-Leitung, Stand des Wächters und die
+/// letzten Nachrichten — zum Löten und Prüfen der Verdrahtung, ohne Rechner. Steht
+/// richtig herum (wie die Tafel). loop() reicht den Stand herüber.
+struct MidiStatus {
+    bool stuck;             // der Wächter hat den Eingang gesperrt
+    uint16_t low_permille;  // Anteil der letzten vollen Sekunde auf 0 V
+    uint32_t trips;         // so oft gesperrt seit dem Start
+    uint32_t messages;      // durchgelassene Nachrichten seit dem Start
+};
+/// Der RX-Pin, dessen Pegel die Seite live zeigt; -1 = kein DIN-Eingang.
+void set_midi_pin(int pin);
+void set_midi_status(const MidiStatus& status);
+/// Eine empfangene Nachricht, roh (vor dem EZ-AG-Filter). kind wie midifilter::MessageKind.
+void midi_message(uint8_t channel, uint8_t kind, uint8_t data1, uint8_t data2);
 
 /// Welche Bilder um 180° gedreht erscheinen (Bits). Vor begin() setzen, damit schon die
 /// Farbprobe richtig herum steht; später gesetzt, zeichnet die Anzeige alles neu.
