@@ -1,11 +1,33 @@
 # SID-Synth — Projektnotizen
 
-**Stand: 01.12.2026** — Branch `sid-guition` (gepusht, nicht gemergt). Das Repo heißt auf
+**Stand: 02.12.2026** — Branch `sid-guition` (gepusht, nicht gemergt). Das Repo heißt auf
 GitHub seit 01.12. **SIDSynth** (vorher EZ-AG-hexmono), der Ordner hier noch wie früher.
 **Neues Gerät:** der Synth zieht auf ein **Guition JC4827W543** (4,3″-Display) um, weil das
 Display der alten Box zu klein war — und dasselbe Gerät ersetzt auf der Bühne das
 **iPixel-Bluetooth-Panel** als vierte Flaschen-Taschen-Tafel. Der Tab5 bleibt allein
 die Bühnen-Zuspielung (midi-ft-bridge). Siehe Abschnitt „Guition-Gerät“.
+
+Sitzung 02.12. in Kürze:
+- **MIDI geht** (Rückmeldung vom Löter Eric). Was an der Adapterplatine repariert wurde,
+  ist nicht notiert. Damit ist G3 bis auf die Belegung der TRS-Buchse erledigt.
+- **Neu: Störungen im Audio.** Wie sie klingen (Brummen, Sirren, Knistern?), ist noch
+  offen. Das Gerät hing nicht am Firmen-PC (kein COM15), gemessen wurde nichts.
+  Verdacht und Testplan: G9.
+- Fotos der aktuellen Verkabelung: `snaps/signal-2026-12-02-*.jpeg` (Übersicht,
+  Guition, Lötseite der Adapterplatine; noch nicht eingecheckt). Die Unterseite mit dem
+  DAC-Modul (rote Platine) und dem MIDI-Teil fehlt, ein Foto davon ist angefragt.
+- Kabelfarben auf den Fotos, jeweils Pin 1 → 4 am Guition:
+  P1 gelb/weiß/rot/schwarz = +5V/TXD/RXD/GND, P3 gelb/weiß/rot/schwarz =
+  BCK/LRCK/DIN/MIDI. Auf der Adapterplatine kommt P3 gespiegelt an (schwarz zuerst).
+  Zettel an der TRS-Buchse: „Tip = MIDI violett, Ring = blau, Sleeve“.
+- **Frage von Eric: Pull-ups?** BCK, LRCK, DIN nein: Die Pins treibt der ESP32 aktiv,
+  ein Pull-up bringt nichts. Dagegen hilft ein Serienwiderstand von 47 Ω (33–100 Ω), am
+  besten im Kabel 2–3 cm hinter dem Guition-Stecker, schwächer direkt an P3 der
+  Adapterplatine. MIDI ja: 2,2 kΩ (1–4,7 kΩ) von der MIDI-Leitung nach **3,3 V** (P4
+  Pin 2, nie 5 V). Der Optokoppler zieht nur nach 0 V, nach oben zieht bisher nur der
+  interne Pull-up (~45 kΩ). Vorher stromlos messen, ob das MIDI-Modul schon einen hat.
+- Angeboten, noch nicht gebaut: die I2S-Pins per Firmware schwächer treiben, mit einem
+  Konsolenbefehl zum Umschalten. Wirkt ähnlich wie die Serienwiderstände, nur ohne Löten.
 
 Sitzung 01.12. in Kürze:
 - **Repo umbenannt** in SIDSynth, neue [README.md](README.md) fürs ganze Projekt (Gerät,
@@ -232,7 +254,8 @@ G1. ~~Farbprobe beim Start~~ und ~~Encoder → SID-Seite~~: bestätigt 19.11. No
     Kopf, Tafel richtig herum — am Gerät in Spielhaltung ansehen; die Drehrichtung der
     Encoder danach aus Andres Sicht prüfen (rechts herum = Balken wächst).
 G2. ~~**DAC an P3**~~: läuft seit 30.11. (Adapterplatine mit P1/P3/P4 und TRS-Buchse).
-G3. **MIDI-Eingang reparieren, dann testen.** Am 30.11. lag IO16 (P3 Pin 4) dauerhaft
+G3. ~~**MIDI-Eingang reparieren, dann testen.**~~ **02.12.: MIDI geht.** Offen bleibt nur
+    der Absatz „Danach klären“ am Ende dieses Punkts. Verlauf: Am 30.11. lag IO16 (P3 Pin 4) dauerhaft
     auf 0 V, auch mit gestecktem TRS-Kabel; der Chip zieht nicht (geprüft: Eingang,
     Pull-up an, nicht getrieben, nicht auf RTC/32-kHz-Quarz). Also auf der Platine:
     Optokoppler ohne 3,3 V (P4), oder Lötbrücke nach GND (dicke Lötstellen an P3/P4).
@@ -263,6 +286,40 @@ G7. Commits: `sid-guition` hier, `tab5-playout` (main.c, config.c) in midi-ft-br
 G8. **Wächter härten** (Falle 17): beim Wiederöffnen die UART leeren und den Running
     Status zurücksetzen, kurze LOW-Pulse (< 50 ms) mitzählen. Prüfen: Leitung zappeln
     lassen → `"midi"` in `stat` darf nicht steigen.
+G9. **Störungen im Audio (seit 02.12.).** Zuerst klären, wie es klingt: Brummen (tief,
+    gleichmäßig) → eher b oder c, Sirren/Pfeifen → eher d oder b, Knistern/Knacken →
+    eher a. Verdacht aus den Fotos, der wahrscheinlichste zuerst:
+    a. **Im P3-Kabel läuft keine Masse mit.** Aus BCK (1,4 MHz) macht der PCM5102 seinen
+       ganzen Takt (SCK auf GND). Der Rückstrom fließt über P1, und dessen Kabel macht
+       einen großen Bogen um die Platine. Abhilfe: P3-, P4- und P1-Kabel eng
+       zusammenbinden, Serienwiderstände wie oben (Sitzung 02.12.) oder die I2S-Pins
+       per Firmware schwächer treiben.
+    b. **Brummschleife USB ↔ Audio:** USB-C am PC, Klinke an Pult oder Interface an
+       derselben Erde.
+    c. **Sleeve der MIDI-Buchse an GND?** Dann holt das MIDI-Kabel die Masse des anderen
+       Synths ins Gerät. Bei MIDI IN gehören nur Tip und Ring an den Optokoppler,
+       Sleeve (Schirm, DIN Pin 2) bleibt frei.
+    d. **Der DAC hängt an den 5 V vom USB**, zusammen mit Display und WLAN. Abhilfe:
+       100 µF und ein Ferrit am 5-V-Eingang des DAC-Moduls.
+    e. **Müll vom MIDI-Eingang** (Falle 17, G8): durchgerutschte Noten oder Pitchbend
+       klingen auch wie eine Störung.
+
+    Nebenbei: Auf der Adapterplatine liegen die Lötbahnen von 5 V und GND dicht an den
+    mittleren Pins von P1 (TXD/RXD). Durchgang messen: Die beiden dürfen nirgends
+    anliegen.
+
+    Tests am Gerät, je etwa eine Minute:
+    1. MIDI-Kabel ziehen. Ist die Störung weg, ist es c oder e. Dazu `screen midi`:
+       Erscheinen Zeilen, ohne dass jemand spielt, ist es e.
+    2. USB-Netzteil oder Powerbank statt PC. Ist die Störung weg, ist es b. Dann hilft
+       ein Massetrennfilter im Audiokabel.
+    3. Die drei Kabel anfassen, bewegen, zusammendrücken. Ändert sich die Störung, ist
+       es a.
+    4. Tafel mit laufendem Clip, dann die ruhige SID-Seite. Ändert sich die Störung, ist
+       es d.
+
+    Hängt das Gerät wieder am PC: `stat` ansehen (`gap` für Aussetzer, `mlow`/`midi`
+    für Müll vom MIDI-Eingang).
 
 **Alte Liste (DevKitC-Box), Punkte 1–3 gehen in G2/G3 auf, Punkt 7 entfällt:**
 
