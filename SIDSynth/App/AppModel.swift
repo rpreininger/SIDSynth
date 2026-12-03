@@ -74,7 +74,7 @@ final class AppModel {
         }
     }
 
-    /// Wie „Presets aus Datei laden" im Editor: erst fragen, dann restorePresets().
+    /// Wie „Alle Presets → Hochladen" im Editor: erst fragen, dann restorePresets().
     private func importPatches(from data: Data, source: String) async {
         guard let items = PresetStore.parseBackup(data), !items.isEmpty else {
             controller.restorePresets(data)  // meldet, was mit der Datei nicht stimmt

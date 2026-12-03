@@ -26,12 +26,18 @@ using RestoreHandler = void (*)(const char* text, size_t length);
 
 /// Startet das eigene WLAN „SID-Synth“. Ist `sta_ssid` nicht leer, meldet sich das Gerät
 /// zusätzlich bei diesem Netz an (auf der Bühne: dem Hotspot des Tab5, für das Bild der
-/// vierten Tafel) und versucht es weiter, solange es nicht erreichbar ist.
+/// vierten Tafel) und versucht es weiter, solange es nicht erreichbar ist — alle 10 s,
+/// und nur jede Minute, solange ein Handy im eigenen WLAN ist (jede Suche nimmt dem
+/// eigenen WLAN für etwa zwei Sekunden den Kanal).
 void begin(CommandHandler handler, RestoreHandler restore, const char* sta_ssid = "",
            const char* sta_password = "");
 
 /// Für die Anzeige: die Adresse im fremden Netz, sonst der Name des eigenen WLAN.
 void network_text(char* out, size_t size);
+
+/// Für den Konsolenbefehl `wifi`: Kanal, verbundene Geräte, wie oft der Editor geladen
+/// wurde, Stand der Anmeldung im fremden Netz.
+void print_wifi(Print& out);
 
 /// In loop(): eingegangene Befehle abarbeiten, getrennte Browser aufräumen.
 void poll();

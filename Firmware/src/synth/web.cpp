@@ -32,6 +32,19 @@ RestoreHandler g_restore = nullptr;
 std::atomic<uint32_t> g_listener{0};  // WebSocket-Client, der den Ton hören will; 0 = keiner
 std::atomic<char*> g_upload{nullptr};  // hochgeladene Sicherung auf dem Weg zu loop()
 
+// Fremdes Netz (Hotspot des Tab5). Neu verbunden wird von hier aus, nicht von der
+// Automatik des Arduino-Kerns: die sucht ein fehlendes Netz pausenlos auf allen Kanälen,
+// und der eigene Zugangspunkt springt jedes Mal mit — das Handy ist im WLAN „SID-Synth“,
+// aber die Seite kommt nicht. Deshalb nur alle paar Sekunden ein Versuch, und selten,
+// solange jemand im eigenen WLAN ist.
+constexpr uint32_t kRetryAloneMs = 10000;  // niemand im WLAN „SID-Synth“
+constexpr uint32_t kRetryBusyMs = 60000;   // ein Handy ist da: einmal je Minute ~2 s Suche
+bool g_sta = false;
+uint32_t g_sta_try_ms = 0;
+uint32_t g_sta_tries = 0;
+std::atomic<uint8_t> g_sta_reason{0};      // letzter Trennungsgrund (WIFI_REASON_…)
+std::atomic<uint32_t> g_page_hits{0};      // wie oft der Editor ausgeliefert wurde
+
 void enqueue(const char* text, size_t length) {
     Line line;
     const size_t n = length < kLineLength - 1 ? length : kLineLength - 1;
@@ -153,8 +166,16 @@ void begin(CommandHandler handler, RestoreHandler restore, const char* sta_ssid,
     WiFi.softAP(kSsid, kPassword, kChannel);
     if (sta) {
         WiFi.setSleep(false);  // Stromsparen verzögert die UDP-Pakete der Tafel
-        WiFi.setAutoReconnect(true);
+        WiFi.setAutoReconnect(false);  // macht poll(), siehe g_sta
+        WiFi.onEvent(
+            [](arduino_event_id_t, arduino_event_info_t info) {
+                g_sta_reason.store(info.wifi_sta_disconnected.reason);
+            },
+            ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
         WiFi.begin(sta_ssid, sta_password);
+        g_sta = true;
+        g_sta_try_ms = millis();
+        g_sta_tries = 1;
         Serial.printf("WLAN  melde mich an bei \"%s\"\n", sta_ssid);
     }
     if (MDNS.begin(kHostname)) MDNS.addService("http", "tcp", 80);
@@ -162,6 +183,7 @@ void begin(CommandHandler handler, RestoreHandler restore, const char* sta_ssid,
     g_ws.onEvent(on_ws_event);
     g_server.addHandler(&g_ws);
     g_server.on("/", HTTP_GET, [](AsyncWebServerRequest* request) {
+        ++g_page_hits;
         AsyncWebServerResponse* response =
             request->beginResponse(200, "text/html", kIndexHtmlGz, kIndexHtmlGzSize);
         response->addHeader("Content-Encoding", "gzip");
@@ -202,6 +224,34 @@ void poll() {
     if (static_cast<int32_t>(millis() - next_cleanup_ms) >= 0) {
         next_cleanup_ms = millis() + 1000;
         g_ws.cleanupClients();
+
+        if (g_sta && WiFi.status() != WL_CONNECTED) {
+            const uint32_t wait = WiFi.softAPgetStationNum() > 0 ? kRetryBusyMs : kRetryAloneMs;
+            if (millis() - g_sta_try_ms >= wait) {
+                g_sta_try_ms = millis();
+                ++g_sta_tries;
+                WiFi.reconnect();  // eine Suche, danach Ruhe bis zum nächsten Versuch
+            }
+        }
+    }
+}
+
+void print_wifi(Print& out) {
+    out.printf("WLAN  eigenes: %s, Kanal %d, %u verbunden, Editor %u-mal geladen, "
+               "%u WebSocket\n",
+               kSsid, static_cast<int>(WiFi.channel()),
+               static_cast<unsigned>(WiFi.softAPgetStationNum()),
+               static_cast<unsigned>(g_page_hits.load()), static_cast<unsigned>(g_ws.count()));
+    if (!g_sta) return;
+    if (WiFi.status() == WL_CONNECTED) {
+        out.printf("WLAN  fremdes: verbunden, %s\n", WiFi.localIP().toString().c_str());
+    } else {
+        const uint8_t reason = g_sta_reason.load();
+        out.printf("WLAN  fremdes: nicht verbunden (%s), %u Versuche, letzter vor %u s\n",
+                   reason != 0 ? WiFi.disconnectReasonName(static_cast<wifi_err_reason_t>(reason))
+                               : "-",
+                   static_cast<unsigned>(g_sta_tries),
+                   static_cast<unsigned>((millis() - g_sta_try_ms) / 1000));
     }
 }
 

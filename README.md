@@ -68,8 +68,8 @@ Presets und gespeicherte Einstellungen bleiben beim Flashen stehen.
 - **Editor:** mit dem WLAN **SID-Synth** verbinden (Passwort `sid12345`), dann
   http://sid.local oder http://192.168.4.1 öffnen. Jede Reglerbewegung ist nach wenigen
   Millisekunden im Klang; eine Tastatur auf der Seite spielt Noten, auch ohne Instrument.
-  Unter „Einstellungen“ lassen sich alle Presets als eine Datei sichern und wieder
-  einspielen.
+  Ganz oben unter „Alle Presets“ lassen sich alle Presets als eine Datei sichern
+  (herunterladen) und wieder hochladen.
 - **Drehregler:** 1–3 verstellen je einen Parameter, voreingestellt Cutoff, Resonanz und
   das Tempo von LFO 1, im Editor frei zuzuweisen. Ein Druck holt den gespeicherten Wert
   zurück. Regler 4 blättert durch die Presets.

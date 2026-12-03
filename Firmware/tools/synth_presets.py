@@ -3,8 +3,8 @@
 python tools/synth_presets.py COM5 backup sid-presets.json
 python tools/synth_presets.py COM5 restore sid-presets.json
 
-Das Dateiformat ist dasselbe wie bei „Alle Presets als Datei sichern" und „Presets aus
-Datei laden" im Editor. Beim Zurückspielen schreibt das Board nur Plätze, die sich
+Das Dateiformat ist dasselbe wie bei „Sichern (herunterladen)" und „Hochladen" in der
+Karte „Alle Presets" im Editor. Beim Zurückspielen schreibt das Board nur Plätze, die sich
 ändern. Kein Neustart (DTR/RTS bleiben unten). Braucht pyserial; das Python von
 PlatformIO bringt es mit: ~/.platformio/penv/Scripts/python.exe
 """

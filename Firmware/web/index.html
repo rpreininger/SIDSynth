@@ -56,6 +56,10 @@ button,select,input[type=text]{font:inherit;color:var(--fg);background:var(--car
   border:1px solid var(--line);border-radius:8px;padding:7px 10px}
 button{cursor:pointer;white-space:nowrap}
 button.primary,button.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+/* ein Link, der wie ein Knopf aussieht (Herunterladen geht am sichersten über <a download>) */
+a.button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);
+  border-radius:8px;padding:7px 10px;text-decoration:none;text-align:center;white-space:nowrap}
+.bar.wide>*{flex:1}
 #dirty{color:var(--warn);font-size:12px;min-height:16px;margin-top:4px}
 .muted{color:var(--muted);font-size:13px}
 main{padding:12px 16px 200px;display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));
@@ -190,6 +194,7 @@ function card(main, title) {
 function build() {
   const main = $('params');
   main.textContent = '';
+  backups(main);
   const groups = new Map();
   schema.params.forEach((p, i) => {
     if (!groups.has(p.group)) groups.set(p.group, card(main, p.group));
@@ -248,10 +253,7 @@ function settings(main) {
     <div class="row"><label for="knob3">Drehregler 3</label><select id="knob3"></select></div>
     <p id="enc" class="muted"></p>
     <div class="bar"><button id="init">Neuer Klang</button><button id="revert">Änderungen verwerfen</button></div>
-    <div class="bar"><button id="erase">Eigenen Klang auf diesem Platz löschen</button></div>
-    <p><a href="/api/backup" download="sid-presets.json">Alle Presets als Datei sichern</a></p>
-    <div class="bar"><button id="restore">Presets aus Datei laden</button></div>
-    <input type="file" id="file" accept=".json,application/json" hidden>`);
+    <div class="bar"><button id="erase">Eigenen Klang auf diesem Platz löschen</button></div>`);
   $('thru').onchange = e => cmd('thru ' + (e.target.checked ? 1 : 0));
   $('ezag').onchange = e => cmd('ezag ' + (e.target.checked ? 1 : 0));
   $('flip').onchange = e => cmd('flip ' + e.target.value);
@@ -268,13 +270,33 @@ function settings(main) {
       cmd('erase ' + st.slot);
     }
   };
+}
+
+// Ganz oben, damit man es findet: alle Presets als Datei herunterladen und wieder hochladen.
+function backups(main) {
+  const d = card(main, 'Alle Presets');
+  d.insertAdjacentHTML('beforeend', `
+    <div class="bar wide">
+      <a id="backup" class="button" href="/api/backup" download="sid-presets.json">Sichern (herunterladen)</a>
+      <button id="restore">Hochladen</button>
+    </div>
+    <p class="muted">Sichern speichert alle Plätze in einer Datei. Hochladen spielt so eine Datei
+      zurück, geschrieben werden nur Plätze, die sich ändern.</p>
+    <input type="file" id="file" accept=".json,application/json" hidden>`);
+  // Mit Datum im Namen, damit eine neue Sicherung die alte nicht überschreibt.
+  $('backup').onclick = () => {
+    const t = new Date(), two = n => String(n).padStart(2, '0');
+    $('backup').download = `sid-presets-${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())}.json`;
+  };
   $('restore').onclick = () => $('file').click();
   $('file').onchange = e => { const file = e.target.files[0]; e.target.value = ''; if (file) restore(file); };
 }
 
-// Eine Sicherung wie von „Alle Presets als Datei sichern“. Das Gerät schreibt nur Plätze,
-// die sich ändern, und meldet das Ergebnis als msg.
+// Eine Sicherung wie von „Sichern (herunterladen)“. Das Gerät schreibt nur Plätze, die sich
+// ändern, und meldet das Ergebnis als msg.
 async function restore(file) {
+  if (!st) { toast('Noch nicht mit dem SID-Synth verbunden'); return; }
+  if (file.size > 65536) { toast('Datei zu groß – eine Sicherung von hier ist kleiner als 64 KB'); return; }
   const text = await file.text();
   let slots = [];
   try { slots = JSON.parse(text).presets.map(p => p.slot).filter(s => s >= 1 && s <= schema.slots); }

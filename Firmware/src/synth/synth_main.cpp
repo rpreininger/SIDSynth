@@ -283,7 +283,7 @@ void restore_presets(const char* text, size_t length) {
     const int count = presets::read_backup(text, length, incoming, found);
     if (count <= 0) {
         notify(count < 0 ? "Datei nicht lesbar – erwartet wird eine Sicherung aus "
-                           "„Alle Presets als Datei sichern“"
+                           "„Alle Presets → Sichern“"
                          : "Keine Presets in der Datei");
         return;
     }
@@ -430,6 +430,7 @@ void wifi_command(char* args) {
         web::network_text(net, sizeof(net));
         Serial.printf("WLAN  fremdes Netz: %s, jetzt: %s\n",
                       ssid.length() > 0 ? ssid.c_str() : "(keins)", net);
+        web::print_wifi(Serial);
         return;
     }
     if (strcmp(args, "-") == 0) {
