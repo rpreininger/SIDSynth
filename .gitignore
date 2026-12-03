@@ -12,3 +12,6 @@ MidiFilter.xcodeproj/
 SIDSynth/Info.plist
 
 .DS_Store
+
+# Firmware-Pakete zum Weitergeben, siehe Firmware/tools/package_firmware.py
+dist/

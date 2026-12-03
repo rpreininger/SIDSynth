@@ -7,6 +7,9 @@ Für das SID-Synth-Gerät (Firmware `pio run -e guition`, Pins in
 
 ## Die Stecker
 
+Fotos der Adapterplatine und der Verkabelung: [fotos/](fotos/) (Steckerseite mit P3/P4,
+Stand 02.12.).
+
 Die Aufdrucke stehen auf der Platine neben jedem Stecker. Die Reihenfolge unten ist die
 des Aufdrucks: bei P2–P5 von links nach rechts (Platine wie auf dem Foto, Stecker am
 unteren Rand), bei P1 von oben nach unten (rechter Rand, neben der USB-C-Buchse).
@@ -50,6 +53,10 @@ GY-PCM5102 (Pi-Pin)           Guition
   erzeugt den Takt dann selbst aus BCK).
 - **Lötbrücken** auf der Rückseite: FLT = L, DEMP = L, **XSMT = H**, FMT = L.
   XSMT auf L schaltet stumm — die häufigste Ursache für „kommt nichts raus“.
+- **Brummt es, zuerst die Jumper prüfen.** Am 03.12. kam aus dem fertig verdrahteten
+  Gerät ein Brummen, und es war weg, sobald auf dem DAC-Modul ein fehlender Jumper
+  gesetzt war. Ein offener Jumper lässt einen Eingang des PCM5102 (SCK oder eine der
+  vier Brücken oben) in der Luft hängen. Jeder muss fest auf seinem Pegel liegen.
 - Ausgang: die 3,5-mm-Klinke des Moduls, **Line-Pegel** → Line-Eingang von Mischpult
   oder AG06 (nicht der Instrumenten-/Hi-Z-Eingang).
 - 44,1 kHz, 16 Bit, I2S-Standardformat, das Gerät ist Takt-Master.

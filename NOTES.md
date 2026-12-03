@@ -1,11 +1,37 @@
 # SID-Synth — Projektnotizen
 
-**Stand: 02.12.2026** — Branch `sid-guition` (gepusht, nicht gemergt). Das Repo heißt auf
+**Stand: 03.12.2026** — Branch `sid-guition` (gepusht, nicht gemergt). Das Repo heißt auf
 GitHub seit 01.12. **SIDSynth** (vorher EZ-AG-hexmono), der Ordner hier noch wie früher.
 **Neues Gerät:** der Synth zieht auf ein **Guition JC4827W543** (4,3″-Display) um, weil das
 Display der alten Box zu klein war — und dasselbe Gerät ersetzt auf der Bühne das
 **iPixel-Bluetooth-Panel** als vierte Flaschen-Taschen-Tafel. Der Tab5 bleibt allein
 die Bühnen-Zuspielung (midi-ft-bridge). Siehe Abschnitt „Guition-Gerät“.
+
+Sitzung 03.12. in Kürze:
+- **Brummen weg** (G9 erledigt): Auf dem DAC-Modul (GY-PCM5102) fehlte ein Jumper. Mit
+  gesetztem Jumper ist der Ton sauber. Welcher es war, ist noch nicht notiert (in Frage
+  kommen SCK → GND vorn sowie FLT/DEMP/XSMT/FMT hinten, siehe
+  [docs/guition-verdrahtung.md](docs/guition-verdrahtung.md)).
+- **Editor kam am Handy nicht** („WLAN läuft, Seite nicht gefunden“) → behoben, G4
+  beantwortet: ja, es stört. Solange `strato_accesspoint` fehlt, hat der Arduino-Kern
+  nach jedem `NO_AP_FOUND` sofort wieder alle Kanäle abgesucht, und das eigene WLAN
+  sprang mit (gemessen: Kanal 12 statt 6). Jetzt sucht `web::poll()` selbst: alle 10 s,
+  und nur einmal je Minute, solange ein Handy im WLAN „SID-Synth“ ist (Falle 21).
+  Danach am iPhone: verbunden nach 17 s, Editor geladen, WebSocket offen, Speichern und
+  Laden gingen.
+- `wifi` an der Konsole zeigt jetzt auch Kanal, verbundene Geräte, wie oft der Editor
+  geladen wurde, offene WebSockets und den Stand der Anmeldung im fremden Netz.
+- **Editor: neue Karte „Alle Presets“ ganz oben** mit „Sichern (herunterladen)“ und
+  „Hochladen“. Vorher stand beides unten in „Einstellungen“, das Sichern nur als Link,
+  und war nicht zu finden. Die Datei heißt jetzt `sid-presets-JJJJ-MM-TT.json`.
+  Das Hochladen selbst über WLAN ist weiterhin nicht bestätigt (Punkt 0 der alten Liste).
+- iPhone: Safari legt Downloads in „Dateien“ ab, unter iCloud Drive → Downloads (bzw.
+  „Auf meinem iPhone → Downloads“ ohne iCloud Drive); einstellbar unter Einstellungen →
+  Apps → Safari → Downloads.
+- Fotos eingecheckt: [docs/fotos/](docs/fotos/) (Verkabelung vom 02.12., Steckerseite der
+  Adapterplatine).
+- Firmware-Paket zum Weitergeben ohne PlatformIO: `Firmware/tools/package_firmware.py`,
+  siehe „Befehle“.
 
 Sitzung 02.12. in Kürze:
 - **MIDI geht** (Rückmeldung vom Löter Eric). Was an der Adapterplatine repariert wurde,
@@ -13,8 +39,8 @@ Sitzung 02.12. in Kürze:
 - **Neu: Störungen im Audio.** Wie sie klingen (Brummen, Sirren, Knistern?), ist noch
   offen. Das Gerät hing nicht am Firmen-PC (kein COM15), gemessen wurde nichts.
   Verdacht und Testplan: G9.
-- Fotos der aktuellen Verkabelung: `snaps/signal-2026-12-02-*.jpeg` (Übersicht,
-  Guition, Lötseite der Adapterplatine; noch nicht eingecheckt). Die Unterseite mit dem
+- Fotos der aktuellen Verkabelung: `docs/fotos/signal-2026-12-02-*.jpeg` (Übersicht,
+  Guition, Lötseite der Adapterplatine; eingecheckt am 03.12.). Die Unterseite mit dem
   DAC-Modul (rote Platine) und dem MIDI-Teil fehlt, ein Foto davon ist angefragt.
 - Kabelfarben auf den Fotos, jeweils Pin 1 → 4 am Guition:
   P1 gelb/weiß/rot/schwarz = +5V/TXD/RXD/GND, P3 gelb/weiß/rot/schwarz =
@@ -127,7 +153,8 @@ Sitzung 13.10. in Kürze:
 - Das Board hing zwischendurch an **COM6**, und Windows meldete den CH340 als
   „funktioniert nicht" — einmal ab- und wieder anstecken, Port neu nachsehen. Abends
   war es wieder COM5.
-- **Presets hochladen:** im Editor „Presets aus Datei laden“ (`POST /api/restore`), an der
+- **Presets hochladen:** im Editor „Presets aus Datei laden“ (seit 03.12. „Alle Presets →
+  Hochladen“, `POST /api/restore`), an der
   Konsole `backup` / `restore <bytes>`, dazu `tools/synth_presets.py`. Über die Konsole
   auf dem Board geprüft, der Weg über WLAN noch nicht (siehe „Was fehlt“).
 - Fehler behoben: ein Name, der auf einen Umlaut endet, verlor seinen letzten Buchstaben
@@ -181,14 +208,16 @@ iPixel-Eintrag.
 
 **Netz:** das Gerät meldet sich beim gespeicherten fremden Netz an (`wifi <ssid> <pw>`,
 im NVS, auf der Bühne `strato_accesspoint`) und hält das eigene WLAN „SID-Synth“ (Kanal
-6 wie der Tab5) für den Editor offen. Auf dem Bühnen-Hotspot ist der Editor unter
+6 wie der Tab5) für den Editor offen. Fehlt das fremde Netz, versucht es das Gerät alle
+10 s, und nur einmal je Minute, solange ein Handy im eigenen WLAN ist (Falle 21). Auf dem Bühnen-Hotspot ist der Editor unter
 http://192.168.10.23 erreichbar.
 
 **MIDI:** DIN über ein Optokoppler-Modul (3,3 V) an IO16, Pull-up an, kein MIDI OUT.
 Der Weg über den C2MIDI ist für dieses Gerät gestrichen.
 
 Neue Konsolenbefehle: `screen auto|sid|tafel|farben`, `paneltest <s>` (Testbild wie vom
-Tab5), `tafel` (empfangenes Bild als Helligkeitsstufen), `wifi [<ssid> <pw> | -]`,
+Tab5), `tafel` (empfangenes Bild als Helligkeitsstufen), `wifi [<ssid> <pw> | -]`
+(ohne Angabe: Stand beider WLANs, Editor-Aufrufe, WebSockets),
 `reboot`, `flip sid|tafel|beide|aus` (welches Bild auf dem Kopf steht). Die Konsole
 schreibt das WLAN-Passwort nicht zurück.
 
@@ -273,9 +302,10 @@ G3. ~~**MIDI-Eingang reparieren, dann testen.**~~ **02.12.: MIDI geht.** Offen b
     Danach klären, wie die TRS-Buchse belegt ist (Typ A oder B, muss zum Kabel bzw. Synth
     passen), und in docs/guition-verdrahtung.md eintragen. Welcher Synth am 01.12.
     dranhing, ist noch nicht notiert.
-G4. **Ohne Tab5 mit gespeichertem Bühnen-WLAN:** stört das ständige Suchen nach
-    `strato_accesspoint` das eigene WLAN „SID-Synth“ (Editor am iPhone)? Wenn ja: seltener
-    suchen oder nur auf Kanal 6.
+G4. ~~**Ohne Tab5 mit gespeichertem Bühnen-WLAN:** stört das ständige Suchen nach
+    `strato_accesspoint` das eigene WLAN „SID-Synth“?~~ **03.12.: ja, behoben** (Falle 21).
+    Noch prüfen: Kommt Tafel D nach einem Neustart des Tab5 innerhalb von 10 s wieder
+    (bzw. 60 s, wenn ein Handy im WLAN „SID-Synth“ ist)?
 G5. Bühnen-Durchlauf: alle drei Tafeln + Tafel D, Fantom-Pads, eine Stunde; dabei
     `stat` auf beiden Geräten (Lücken `gap`, verlorene Kacheln auf dem Tab5). Der
     Dauertest vom 19.11. lief ohne die Tafeln A–C — mit ihnen teilt sich Tafel D den
@@ -286,7 +316,9 @@ G7. Commits: `sid-guition` hier, `tab5-playout` (main.c, config.c) in midi-ft-br
 G8. **Wächter härten** (Falle 17): beim Wiederöffnen die UART leeren und den Running
     Status zurücksetzen, kurze LOW-Pulse (< 50 ms) mitzählen. Prüfen: Leitung zappeln
     lassen → `"midi"` in `stat` darf nicht steigen.
-G9. **Störungen im Audio (seit 02.12.).** Zuerst klären, wie es klingt: Brummen (tief,
+G9. ~~**Störungen im Audio (seit 02.12.).**~~ **03.12.: erledigt** — es war ein fehlender
+    Jumper auf dem DAC-Modul (welcher, noch eintragen). Die Liste bleibt für den Fall,
+    dass wieder etwas brummt. Zuerst klären, wie es klingt: Brummen (tief,
     gleichmäßig) → eher b oder c, Sirren/Pfeifen → eher d oder b, Knistern/Knacken →
     eher a. Verdacht aus den Fotos, der wahrscheinlichste zuerst:
     a. **Im P3-Kabel läuft keine Masse mit.** Aus BCK (1,4 MHz) macht der PCM5102 seinen
@@ -324,8 +356,9 @@ G9. **Störungen im Audio (seit 02.12.).** Zuerst klären, wie es klingt: Brumme
 **Alte Liste (DevKitC-Box), Punkte 1–3 gehen in G2/G3 auf, Punkt 7 entfällt:**
 
 0. **Hochladen im Browser prüfen** (geht jederzeit, ohne neue Hardware), am iPhone im
-   WLAN „SID-Synth“: Einstellungen → „Alle Presets als Datei sichern“, dann „Presets aus
-   Datei laden“ mit genau dieser Datei → erwartet „0 Presets geladen, 8 unverändert“.
+   WLAN „SID-Synth“: Karte „Alle Presets“ (ganz oben) → „Sichern (herunterladen)“, dann
+   „Hochladen“ mit genau dieser Datei (Dateien → iCloud Drive → Downloads) → erwartet
+   „0 Presets geladen, 8 unverändert“. Mitlesen an der Konsole: die Meldung kommt dort auch.
    Danach einen Klang ändern, auf einem freien Platz speichern, sichern, Platz löschen,
    Datei wieder laden → der Platz ist zurück. Der Firmen-PC kommt nicht ins WLAN, deshalb
    ist dieser Weg (`on_restore_body` in `web.cpp`) noch ungeprüft.
@@ -458,6 +491,7 @@ Guition-Gerät (USB-C, am Firmen-PC COM15; Tab5 COM13):
 ```sh
 cd Firmware
 pio run -e guition -t upload --upload-port COM15   # Presets und WLAN-Daten bleiben
+python tools/package_firmware.py                  # ZIP zum Weitergeben → ../dist/
 # Tab5 (Bridge), PowerShell:
 #   . C:\Users\rpreini1\esp\esp-idf-v5.5.1\export.ps1
 #   cd D:\Developer\C++\midi-ft-bridge\midi-ft-bridge\tab5\firmware; idf.py -p COM13 build flash
@@ -541,6 +575,13 @@ pio run -e guition -t upload --upload-port COM15   # Presets und WLAN-Daten blei
 20. **Preset-Encoder blättert nur 1–8:** `presets::step` überspringt leere Plätze, und
    belegt sind nur die 8 Werksklänge. Kein Fehler — ein Klang auf Platz 9 oder höher
    gespeichert, und der Encoder kommt auch dorthin.
+21. **Editor kommt nicht, obwohl das Handy im WLAN „SID-Synth“ ist:** das Gerät sucht
+   das gespeicherte fremde Netz (`strato_accesspoint`), und jede Suche nimmt den eigenen
+   Zugangspunkt mit über alle Kanäle. Der Arduino-Kern 2.0.17 sucht nach `NO_AP_FOUND`
+   sofort wieder (`_isReconnectableReason`), also pausenlos. Deshalb ist
+   `setAutoReconnect` aus und `web::poll()` versucht es selbst, alle 10 s bzw. 60 s mit
+   Handy. `wifi` an der Konsole zeigt Kanal (springt er während einer Suche, z. B. auf
+   12, ist das diese Falle), Geräte, Editor-Aufrufe und den letzten Trennungsgrund.
 
 ## Messwerte
 

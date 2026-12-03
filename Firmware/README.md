@@ -157,9 +157,9 @@ eines Kerns. Die Modulation läuft blockweise, 344-mal pro Sekunde.
 haben Werksklänge; ein eigener Klang auf einem dieser Plätze überdeckt den Werksklang, bis
 er gelöscht wird. Gespeichert wird nur auf Knopfdruck, und vorher wird ausgeblendet:
 jeder Schreibzugriff auf den Flash hält beide Kerne bis zu 40 ms an, länger als der
-Ausgabepuffer (11,6 ms) reicht. „Alle Presets als Datei sichern" im Editor lädt eine
-JSON-Datei mit allen Klängen herunter, „Presets aus Datei laden" spielt so eine Datei
-wieder ein (`POST /api/restore`). Geschrieben werden nur Plätze, die sich ändern; Plätze,
+Ausgabepuffer (11,6 ms) reicht. Die Karte „Alle Presets" ganz oben im Editor: „Sichern
+(herunterladen)" lädt eine JSON-Datei mit allen Klängen herunter, „Hochladen" spielt so
+eine Datei wieder ein (`POST /api/restore`). Geschrieben werden nur Plätze, die sich ändern; Plätze,
 die nicht in der Datei stehen, bleiben. Der Ton setzt dabei kurz aus, bei einer vollen
 Datei bis zu drei Sekunden.
 
@@ -176,12 +176,15 @@ Datei bis zu drei Sekunden.
 
 **Serielle Konsole** (115200 Baud) versteht dieselben Befehle wie der Browser, zum
 Prüfen ohne WLAN: `on 57 100`, `off 57`, `set f.cut 400`, `load 2`, `save 31`, `stat`,
-`peak`, `dump`, `schema`, `state`, `miditrace 1`. Alle fünf Sekunden kommt eine
+`peak`, `dump`, `schema`, `state`, `miditrace 1`, `wifi` (Kanal, verbundene Geräte,
+Editor-Aufrufe, Anmeldung im fremden Netz). Alle fünf Sekunden kommt eine
 Statuszeile. Nur an der Konsole: `usb` gibt Geschwindigkeit und rohe Deskriptoren des
 Geräts an der nativen USB-Buchse aus; `backup` gibt alle Presets aus, `restore <bytes>`
 nimmt danach so viele Bytes Sicherungsdatei an. `tools/synth_console.py` schickt Befehle,
 ohne das Board neu zu starten; `tools/synth_presets.py` sichert und spielt Presets über
-USB zurück, ohne WLAN; `tools/synth_check.py` ist ein Selbsttest über die Konsole.
+USB zurück, ohne WLAN; `tools/synth_check.py` ist ein Selbsttest über die Konsole;
+`tools/package_firmware.py` packt nach `pio run -e guition` ein ZIP zum Weitergeben
+(Abbilder, flash.bat/flash.sh, Anleitung für esptool und den Browser) nach `dist/`.
 
 **Lizenz:** reSID steht unter der GPL. Wer die Synth-Firmware weitergibt, muss deshalb
 auch den Quelltext unter der GPL weitergeben. Die Filter-Box ohne Synth ist davon nicht
