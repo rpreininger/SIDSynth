@@ -24,7 +24,7 @@ Sitzung 03.12. in Kürze:
 - **Editor: neue Karte „Alle Presets“ ganz oben** mit „Sichern (herunterladen)“ und
   „Hochladen“. Vorher stand beides unten in „Einstellungen“, das Sichern nur als Link,
   und war nicht zu finden. Die Datei heißt jetzt `sid-presets-JJJJ-MM-TT.json`.
-  Das Hochladen selbst über WLAN ist weiterhin nicht bestätigt (Punkt 0 der alten Liste).
+  **Sichern und Hochladen über WLAN am iPhone bestätigt** (Punkt 0 der alten Liste erledigt).
 - iPhone: Safari legt Downloads in „Dateien“ ab, unter iCloud Drive → Downloads (bzw.
   „Auf meinem iPhone → Downloads“ ohne iCloud Drive); einstellbar unter Einstellungen →
   Apps → Safari → Downloads.
@@ -272,6 +272,9 @@ Klang im Browser bearbeiten, Presets speichern, drei Live-Regler und ein Preset-
   übergangen, Platz doppelt → der letzte gilt; Editor folgt seinem Platz, ungespeicherte
   Änderungen bleiben; kaputte Datei, `fmt` 2, leere Liste, zu groß → Meldung, nichts
   geschrieben. JavaScript des Editors mit `node --check` geprüft.
+- Presets sichern und hochladen im Editor über WLAN (am iPhone, Guition, 03.12.):
+  „Alle Presets → Sichern (herunterladen)“ und „Hochladen“, also auch
+  `on_restore_body` in `web.cpp`
 
 ## Was fehlt — nächste Schritte, in dieser Reihenfolge
 
@@ -355,13 +358,13 @@ G9. ~~**Störungen im Audio (seit 02.12.).**~~ **03.12.: erledigt** — es war e
 
 **Alte Liste (DevKitC-Box), Punkte 1–3 gehen in G2/G3 auf, Punkt 7 entfällt:**
 
-0. **Hochladen im Browser prüfen** (geht jederzeit, ohne neue Hardware), am iPhone im
+0. ~~**Hochladen im Browser prüfen**~~ **03.12.: am iPhone bestätigt.** Ablauf zum
+   Wiederholen, am iPhone im
    WLAN „SID-Synth“: Karte „Alle Presets“ (ganz oben) → „Sichern (herunterladen)“, dann
    „Hochladen“ mit genau dieser Datei (Dateien → iCloud Drive → Downloads) → erwartet
    „0 Presets geladen, 8 unverändert“. Mitlesen an der Konsole: die Meldung kommt dort auch.
    Danach einen Klang ändern, auf einem freien Platz speichern, sichern, Platz löschen,
-   Datei wieder laden → der Platz ist zurück. Der Firmen-PC kommt nicht ins WLAN, deshalb
-   ist dieser Weg (`on_restore_body` in `web.cpp`) noch ungeprüft.
+   Datei wieder laden → der Platz ist zurück.
 
 1. **DAC anschließen.** Foto von beiden Seiten des gelöteten Moduls ansehen, dann:
    - Lötbrücken, falls vorhanden: **FLT = L, DEMP = L, XSMT = H, FMT = L** (XSMT auf L = stumm)
